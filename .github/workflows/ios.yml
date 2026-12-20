@@ -1,0 +1,44 @@
+# Builds and tests QuickDesk for iOS: pushes and manual runs on the Mac mini (self-hosted), pull requests on GitHub's macOS (a public repository: code of a
+# fork never runs on the Mac mini).
+name: iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev, main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  pull_request:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64","mac-mini"]') }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen
+        run: command -v xcodegen >/dev/null || [ -x "$HOME/bin/xcodegen" ] || brew install xcodegen  # the Mac mini has it in ~/bin, no Homebrew
+      - name: Texts (German for every text of the code)
+        run: |
+          if command -v node >/dev/null; then node scripts/check-strings.mjs | tee /dev/stderr | grep -q '^0 without German'; else echo "no node here: skipped"; fi
+      - name: Desk host (swift test; live against desk.matcloud.info, not for pull requests)
+        env:
+          QUICKDESK_LIVE_SERVER: ${{ github.event_name != 'pull_request' && 'https://desk.matcloud.info' || '' }}
+        run: bash scripts/build.sh package
+      - name: QuickDesk (simulator)
+        run: bash scripts/build.sh test
+      - name: QuickDesk for a device (Release, unsigned, with the broadcast extension)
+        run: bash scripts/build.sh archive
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: xcodebuild-log
+          path: |
+            ios/build/xcodebuild.log
+            ios/build/swift-test.log

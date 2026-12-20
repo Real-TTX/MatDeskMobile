@@ -1,0 +1,4 @@
+packages:
+  # the checkout of MatKit beside this repository: it overrides the tagged MatKit (same package identity)
+  MatKitLocal:
+    path: ../../MatKit

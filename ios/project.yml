@@ -1,0 +1,132 @@
+# The Xcode project of QuickDesk for iOS is generated from this file (XcodeGen): `xcodegen generate` on the Mac (scripts/build.sh). The .xcodeproj is not committed.
+name: QuickDesk
+options:
+  bundleIdPrefix: info.schmoldt
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+packages:
+  # MatKit by its tag (github.com/Real-TTX/MatKit); MATKIT_LOCAL=1 (scripts/build.sh) adds the checkout ../../MatKit as a local package, which overrides it
+  MatKit:
+    url: https://github.com/Real-TTX/MatKit
+    from: 0.2.0
+  # The desk host: Desk-API v1 of Matgate/MatDesk as a host speaks it (Swift port of Mat.Agent's DeskHost/DeskHandshake, wire, picture), tested with swift test on the Mac
+  DeskHost:
+    path: Packages/DeskHost
+include:
+  - path: matkit-local.yml
+    enable: ${MATKIT_LOCAL}
+targets:
+  QuickDesk:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Resources
+    dependencies:
+      - package: MatKit
+      - package: DeskHost
+      - target: QuickDeskBroadcast
+        embed: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: QuickDesk
+        NSHumanReadableCopyright: © Matthias Schmoldt
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleAllowMixedLocalizations: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # the links of a supporter's invitation or permanent link: quickdesk://open/<code> (the same code as in the name of the desktop's QuickDesk file, docs/CONCEPT.md › 3)
+        CFBundleURLTypes:
+          - CFBundleURLName: info.schmoldt.quickdesk
+            CFBundleURLSchemes: [quickdesk]
+        # a local desk server in tests (http://<LAN address>); everything else is https
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: App/QuickDesk.entitlements
+      properties:
+        com.apple.security.application-groups: [group.info.schmoldt.quickdesk]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.quickdesk
+        PRODUCT_NAME: QuickDesk
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  # The screen of the phone while the person shares it (ReplayKit, Broadcast Upload Extension): holds the connection to the desk server during the broadcast,
+  # encodes the picture (H.264, else tiles) and asks the question through the app (docs/CONCEPT.md › 2). At most 50 MB: no MatKit, no SwiftUI.
+  QuickDeskBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Broadcast
+        excludes: ["Info.plist", "*.entitlements"]
+    dependencies:
+      - package: DeskHost
+      - sdk: ReplayKit.framework
+      - sdk: VideoToolbox.framework
+    info:
+      path: Broadcast/Info.plist
+      properties:
+        CFBundleDisplayName: QuickDesk
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    entitlements:
+      path: Broadcast/QuickDeskBroadcast.entitlements
+      properties:
+        com.apple.security.application-groups: [group.info.schmoldt.quickdesk]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.quickdesk.broadcast
+        PRODUCT_NAME: QuickDeskBroadcast
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  QuickDeskTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: QuickDesk
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.quickdesk.tests
+
+schemes:
+  QuickDesk:
+    build:
+      targets:
+        QuickDesk: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - QuickDeskTests
+    archive:
+      config: Release
