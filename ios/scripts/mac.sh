@@ -5,6 +5,7 @@
 #   scripts/mac.sh package     the desk host (Packages/DeskHost) with swift test
 #   scripts/mac.sh test        the unit tests of the app in the simulator (TEST_ONLY=<Class>/<test> for one)
 #   scripts/mac.sh build | archive
+#   scripts/mac.sh testflight  signed and uploaded to TestFlight (docs/RELEASE.md; one upload at a time on the Mac, for all app repositories)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 host=${MAC_HOST:-mac-mini}

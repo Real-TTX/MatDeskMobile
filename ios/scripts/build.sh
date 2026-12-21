@@ -5,12 +5,16 @@
 #   scripts/build.sh build       the app and its broadcast extension for the simulator
 #   scripts/build.sh test        the unit tests of the app in the simulator (TEST_ONLY=<Class>/<test>)
 #   scripts/build.sh archive     the app as it ships, unsigned (Release, generic iOS device) - proves the extension builds for a device
+#   scripts/build.sh testflight  signed and uploaded to TestFlight (scripts/testflight.sh, docs/RELEASE.md)
 # SIM_UDID picks a simulator; else the newest iPhone Pro Max, shut down again when this run booted it (SIM_KEEP=1 keeps it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 app=QuickDesk
+
+# the upload has its own script (signing keychain, lock across the repositories of the apps)
+[ "${1:-}" = testflight ] && exec bash scripts/testflight.sh testflight
 
 command -v xcodegen >/dev/null || { echo "xcodegen is missing (~/bin on the Mac mini)" >&2; exit 1; }
 [ -f "Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" ] || { echo "the icon is missing: node tools/icon-system/render.mjs MatDesk <dir> (Matthix.Apps)" >&2; exit 1; }

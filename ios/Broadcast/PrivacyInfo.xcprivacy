@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The privacy manifest of QuickDesk (App Store Connect refuses an upload without one where it is needed; scripts/testflight.sh checks it is there).
+  No tracking, nothing collected by the maker: the picture goes only to the desk server the person chose, and only after they allowed a session.
+  No API with a required reason (UserDefaults, FileTimestamp, SystemBootTime, DiskSpace, ActiveKeyboards) is used. A new use goes in here
+  (https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api).
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array/>
+</dict>
+</plist>
