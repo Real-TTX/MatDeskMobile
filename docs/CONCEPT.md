@@ -37,13 +37,14 @@ Der **Betrachter** auf dem Handy (der Supporter hilft vom iPhone aus) gehört ni
   2. **Solange QuickDesk vorne ist und nichts freigegeben wird, hält die App selbst die Verbindung** (`QuickDeskHost`, Rolle `.app`): Das Gerät ist online, steht
      in der Liste und kann gefragt werden. „Bereit …“ steht erst da, wenn die Verbindung steht. Geht die App in den Hintergrund, endet ihre Verbindung; eine Mitteilung
      sagt „QuickDesk muss geöffnet bleiben, bis Sie Ihren Bildschirm freigeben.“
-  3. Erlaubt die Person eine Sitzung in der App, hat die App noch **kein Bild**: Sie beantwortet `screen.open` mit „Die Sitzung ist erlaubt. Die Person startet jetzt die
-     Bildschirmfreigabe …“, merkt sich die Erlaubnis (`QuickDesk/approval.json`: Name des Supporters, 5 Minuten) und fordert zu „Bildschirm freigeben“ auf.
+  3. Erlaubt die Person eine Sitzung in der App, hat die App noch **kein Bild**: Sie beantwortet `screen.open` (der Betrachter wartet), merkt sich die Erlaubnis
+     (`QuickDesk/approval.json`: Name des Supporters, 5 Minuten) und fordert zu „Bildschirm freigeben“ auf.
   4. Startet die Übertragung, verbindet sich die Extension (Rolle `.broadcast`) mit demselben Token (`config.json`). Die zweite Verbindung ersetzt die erste
-     (DeskRegistry.Attach), die App hört auf (`mayConnect`). **Der Server bindet eine Sitzung an die Verbindung, auf der sie begann:** Der Wechsel beendet die Sitzung der
-     App, der Supporter verbindet sich einmal neu („Neu verbinden“). Diesen Supporter nimmt die Extension dann ohne zweite Frage an (das Kennwort prüft sie weiter).
-     Wer gleich freigibt, bevor der Supporter sich meldet, hat keinen Wechsel. Eine Übergabe der laufenden Sitzung bräuchte einen Umbau des Relays im Kern
-     (DeskRelay hält den Host-Link der Sitzung fest), offen.
+     (DeskRegistry.Attach), die App hört auf (`mayConnect`). Beide Hosts sagen `handover` im Hello: Der Server (Matgate Schritt 17 B, ab 0.89.0) **zieht die angenommene
+     Sitzung auf die neue Verbindung um** und schickt der Extension `desk.handover` (Sitzung, Betrachter, Modus, das `screen.open` des Betrachters). Die Extension macht mit
+     dieser Sitzung weiter und schickt `screen.monitor` und ein Schlüsselbild; der Supporter sieht nur, dass das Bild beginnt. Ein Server vor 17 B beendet die Sitzung
+     stattdessen; dann nimmt die Extension die nächste Verbindung dieses Supporters ohne zweite Frage an (`approval.json`, das Kennwort prüft sie weiter).
+     Eine Sitzung, die beim Wechsel noch gefragt wird, zieht nicht mit.
   5. Endet die Übertragung, hält wieder die App die Verbindung (wenn sie vorne ist). Ein vergessenes Token (Server-Neustart, 401 beim Attach) meldet jeder der beiden
      Hosts neu an, mit demselben PcKey bekommt er dieselbe ID (live geprüft, LiveTests).
   6. Die **Frage** stellt immer die App. Die Extension hat kein Fenster. Sie schreibt die Frage in `status.json` und klopft per Darwin-Notification. Ist die App vorne, zeigt sie

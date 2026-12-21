@@ -285,7 +285,8 @@ final class AppModel: ObservableObject {
         guard let asked = question else { return }
         question = nil
         if let open = pending, open.question.session == asked.session {
-            // the app's own host asked: allowed means the screen must be shared now, and the broadcast's host accepts this viewer again
+            // the app's own host asked: allowed means the screen must be shared now (the server moves the session to the broadcast's host; an older server ends it,
+            // then the broadcast's host accepts this viewer's next connection without asking)
             pending = nil
             if allow {
                 bridge?.approval = HostApproval(viewer: asked.viewer)

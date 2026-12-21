@@ -310,6 +310,18 @@ final class ScreenStreamTests: XCTestCase {
         XCTAssertFalse(approval.approves(other, now: now), "only the viewer the person allowed")
     }
 
+    func testASessionHandedOverIsAcceptedWithoutAskingAgain() async {
+        let asked = Seen()
+        let handshake = DeskHandshake(password: "Ab3xYz", send: { _ in }, confirm: { _ in asked.online = true; return false })
+        handshake.adopt(session: "handover-session-1", viewer: "Anna Meier")
+        XCTAssertEqual(handshake.acceptedSession, "handover-session-1")
+        XCTAssertEqual(handshake.state.viewer, "Anna Meier")
+        XCTAssertFalse(asked.online, "the person answered on the app's host already")
+        handshake.adopt(session: "bad id!", viewer: "x")
+        XCTAssertEqual(handshake.acceptedSession, "handover-session-1", "no session from a malformed id")
+        XCTAssertTrue(QuickDeskHost.deskFeatures.contains("handover"))
+    }
+
     func testTheAppsHostStopsOnceTheBroadcastsHostIsThere() async {
         let config = HostConfig(target: QuickDeskTarget(server: URL(string: "https://desk.example.invalid")!), deviceName: "iPhone", device: "phone", version: "0",
                                 password: "Ab3xYz", pcKey: nil, registration: nil, screen: PixelSize(width: 1, height: 1))

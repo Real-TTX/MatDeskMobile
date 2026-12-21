@@ -176,6 +176,20 @@ public final class DeskHandshake: @unchecked Sendable {
         }
     }
 
+    /// desk.handover (Matgate step 17 B): the session was accepted on the other host of this device (the app) and moved here - accepted without asking again (the
+    /// server sends it only to the socket of this registration, and only for a session the person allowed).
+    public func adopt(session id: String, viewer: String) {
+        guard DeskHandshake.isSession(id) else { return }
+        lock.withLock {
+            session = id
+            step = .accepted
+            question = nil
+            wrong = 0
+            acceptedViewer = QuickDeskTarget.cleanName(viewer) ?? "?"
+        }
+        changed?()
+    }
+
     /// The viewer is gone (desk.bye), or the connection broke (nil: every session).
     public func bye(_ id: String?) {
         let was: Bool = lock.withLock {

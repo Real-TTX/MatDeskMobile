@@ -187,7 +187,7 @@ struct ShareCard: View {
                 // allowed in the app: now the screen (the broadcast's host accepts the supporter's next connection without asking again)
                 Label("You allowed \(allowed) to view your screen.", systemImage: "checkmark.circle.fill")
                     .font(.headline)
-                Text("Now tap “Share screen” and then “Start Broadcast”. Your support then connects again and sees your screen.")
+                Text("Now tap “Share screen” and then “Start Broadcast”. Your support then sees your screen.")
                     .font(.callout)
                 BroadcastButton()
                     .frame(height: 52)

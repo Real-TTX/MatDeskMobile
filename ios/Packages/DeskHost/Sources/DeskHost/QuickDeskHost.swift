@@ -7,20 +7,17 @@ import ImageIO
 /// again with a growing pause when the connection breaks.
 ///
 /// Two of them take turns on the same registration (docs/CONCEPT.md › 2): the APP's (role .app) while QuickDesk is open and nothing is shared - the device is online,
-/// can be found and asked, but has no picture: an accepted session's screen.open is answered with `waitingForBroadcast`, and the approval is kept (Bridge.approval)
-/// so the broadcast's host accepts the supporter's next connection without asking again. The BROADCAST EXTENSION's (role .broadcast) while the screen is shared: its
-/// attach takes the server's socket over (the app's host stops, `mayConnect`). The server ties a session to the socket it began on, so the takeover ends a
-/// session of the app's host; the supporter connects again ("Neu verbinden").
+/// can be found and asked, but has no picture yet (it answers screen.open, the viewer waits). The BROADCAST EXTENSION's (role .broadcast) while the screen is shared:
+/// its attach takes the server's socket over (the app's host stops, `mayConnect`), and the server moves the accepted session with it (both say "handover", Matgate
+/// step 17 B) and says desk.handover: the extension goes on with that session and its screen - the viewer only sees the picture begin. A server from before step 17 B
+/// ends the session instead; then the approval the app kept (Bridge.approval) lets the extension take the supporter's next connection without a second question.
 public final class QuickDeskHost: @unchecked Sendable {
     public enum Role: Sendable { case app, broadcast }
-
-    /// The answer to screen.open while the app's host holds the connection (the viewer shows it; host texts are German like Mat.Agent's).
-    public static let waitingForBroadcast = "Die Sitzung ist erlaubt. Die Person startet jetzt die Bildschirmfreigabe auf dem Gerät – bitte gleich neu verbinden."
 
     public let role: Role
     /// Asked before every connection attempt: false ends run() (the app's host, once the broadcast's host is there).
     public var mayConnect: (@Sendable () -> Bool)?
-    public static let deskFeatures = ["viewmode", "viewonly"]
+    public static let deskFeatures = ["viewmode", "viewonly", "handover"]
     public static let pingEvery: UInt64 = 20
 
     private var config: HostConfig
@@ -178,6 +175,10 @@ public final class QuickDeskHost: @unchecked Sendable {
     }
 
     func handle(_ frame: AgentFrame) async {
+        if frame.op == "desk.handover" {
+            await adopt(frame)
+            return
+        }
         if frame.op.hasPrefix("desk.") {
             await handshake.handle(frame)
             if frame.op == "desk.bye", let session = frame.text("session") {
@@ -201,11 +202,6 @@ public final class QuickDeskHost: @unchecked Sendable {
             await send(AgentFrame(id: request.id, kind: "res", op: request.op, error: request.op == "screen.open" ? "Die Sitzung ist nicht zugelassen." : "Das bietet dieses Gerät nicht an."))
             return
         }
-        guard role == .broadcast else {
-            // no picture in the app: the broadcast's host takes the next connection (its approval is in Bridge.approval)
-            await send(AgentFrame(id: request.id, kind: "res", op: request.op, error: QuickDeskHost.waitingForBroadcast))
-            return
-        }
         let stream = ScreenStream(open: request)
         let size = lock.withLock { () -> PixelSize in
             self.stream = stream
@@ -214,6 +210,23 @@ public final class QuickDeskHost: @unchecked Sendable {
             return screen
         }
         await send(AgentFrame(id: request.id, kind: "res", op: "screen.open", data: stream.ready(screen: size, name: config.deviceName)))
+        await send(stream.features)
+    }
+
+    /// desk.handover (Matgate step 17 B): a session the person allowed on the other host of this device moved to this socket. It is accepted here as it was there; when the
+    /// viewer's screen was open, this host sends its pictures for that screen.open (the first one announces the monitor and is a key picture).
+    func adopt(_ frame: AgentFrame) async {
+        guard let session = frame.text("session"), DeskHandshake.isSession(session) else { return }
+        handshake.adopt(session: session, viewer: frame.text("viewer") ?? "?")
+        guard let screen = frame.data?["screen"] as? [String: Any] else { return }
+        var open = screen
+        open["session"] = session
+        let stream = ScreenStream(open: AgentFrame(kind: "req", op: "screen.open", data: open))
+        lock.withLock {
+            self.stream = stream
+            encoder = nil
+            tiles = TileEncoder()
+        }
         await send(stream.features)
     }
 
