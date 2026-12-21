@@ -10,7 +10,7 @@ nennt ID und Kennwort, oder er öffnet den Link seines Supports. Dann bestätigt
 
 | | Wo | Stand |
 |---|---|---|
-| **QuickDesk iOS** (iPhone, iPad) | `ios/`: SwiftUI-App + Broadcast Upload Extension, Swift-Paket `ios/Packages/DeskHost` | gebaut, Simulator-Tests + Live-Anmeldung an desk.matcloud.info grün; auf echtem Gerät noch nicht ausprobiert |
+| **QuickDesk iOS** (iPhone, iPad) | `ios/`: SwiftUI-App + Broadcast Upload Extension, Swift-Paket `ios/Packages/DeskHost` | gebaut und bei TestFlight; am 21.12.2026 die erste ganze Sitzung auf einem echten iPhone über desk.matcloud.info (Build 20261221.2208) |
 | **QuickDesk Android** | `android/` | zweiter Schritt (Abschnitt 6) |
 | Kern (Server, Verträge) | Real-TTX/MatGate, `Mat.Remote.Contracts/Desk`, `Mat.Desk.Server` | PR MatGate#51 gegen dev (Matgate 0.87.0, Mat.Desk.Server 0.11.0) |
 
@@ -110,9 +110,10 @@ Drehen und Skalieren übernimmt VideoToolbox (`VTPixelRotationSession`, `VTPixel
 
 ## 5. Grenzen, offen
 
-- **Auf echtem iPhone noch nicht ausprobiert.** Geprüft sind Paket-Tests auf dem Mac (Draht, Handshake, Flusskontrolle, Kacheln, PcKey gegen .NET, echter H.264-Encoder
+- **Auf einem echten iPhone** (iOS 27.2.1) lief am 21.12.2026 die erste ganze Sitzung: in der App erlaubt, 19 s später von der Übertragung übernommen, das Bild kam beim
+  Supporter an, 77 s ohne Unterbrechung (Build 20261221.2208). Dazu geprüft sind Paket-Tests auf dem Mac (Draht, Handshake, Flusskontrolle, Kacheln, PcKey gegen .NET, echter H.264-Encoder
   mit Baseline-SPS), App-Tests im Simulator, das Release-Archiv mit Extension, und eine **Live-Anmeldung an desk.matcloud.info** (Host online, Hello angenommen).
-  Eine ganze Sitzung mit Betrachter fehlt noch, auch die Drehrichtung von `RPVideoSampleOrientationKey` (`.left` → 90° im Uhrzeigersinn ist angenommen). ReplayKit
+  Noch nicht ausprobiert: quer gehalten (die Drehrichtung von `RPVideoSampleOrientationKey`, `.left` → 90° im Uhrzeigersinn, ist angenommen), iPad, lange Sitzungen. ReplayKit
   läuft nicht im Simulator.
 - **Mitteilungen anderer Apps** sind im Bild. Die App weist darauf hin.
 - **TestFlight/App Store:** Team 2U22ALD472 wie die anderen Apps. Die App-ID samt App-Gruppe und Extension muss im Developer-Konto angelegt werden; das macht der User
