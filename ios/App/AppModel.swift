@@ -48,6 +48,12 @@ final class AppModel: ObservableObject {
     private var appRunning: Task<Void, Never>?
     private var pending: (question: DeskQuestion, answer: CheckedContinuation<Bool, Never>)?
     private var active = true
+    /// When the broadcast's host was first seen online (HostTurn).
+    private var broadcastOnline: Date?
+    /// QuickDesk in the background: the app's host is held for a moment, so that a broadcast that is just starting can take its session over.
+    private var holding = UIBackgroundTaskIdentifier.invalid
+    private var letGo: Task<Void, Never>?
+    static let holdsInBackground: TimeInterval = 20
 
     init() {
         bridge?.observe(.status) { [weak self] in
@@ -182,8 +188,13 @@ final class AppModel: ObservableObject {
         }
         let bridge = self.bridge
         host.mayConnect = { !(bridge?.status?.isAlive == true) }
-        host.changed = { [weak self] status in
-            Task { @MainActor in self?.appHostChanged(status) }
+        host.changed = { [weak self, weak host] status in
+            Task { @MainActor in
+                // the last word of a host that was stopped comes late: it must not be taken for the one that runs now (that one ran on unseen, the next one took its
+                // connection, and both kept taking it from each other)
+                guard let self, let host, self.appHost === host else { return }
+                self.appHostChanged(status)
+            }
         }
         appHost = host
         appStatus = host.status
@@ -195,6 +206,12 @@ final class AppModel: ObservableObject {
         appRunning = nil
         appHost = nil
         appStatus = nil
+        dropPending()
+        endHold()
+    }
+
+    /// An open question of the app's host that nobody can answer any more is no.
+    private func dropPending() {
         if let pending {
             self.pending = nil
             pending.answer.resume(returning: false)
@@ -203,7 +220,6 @@ final class AppModel: ObservableObject {
     }
 
     private func appHostChanged(_ status: HostStatus) {
-        guard appHost != nil else { return }
         appStatus = status
         if let renewed = status.registration, renewed != registration {
             // a new token (the server had forgotten the old one): the extension takes this one
@@ -213,7 +229,14 @@ final class AppModel: ObservableObject {
         }
         if status.phase == .online { problem = nil; wasAway = false }
         if status.phase == .failed, let word = status.problem { phase = .failed(word) }
-        if status.phase == .stopped { appHost = nil; appRunning = nil }
+        if status.phase == .stopped {
+            // the broadcast's host took the connection over (mayConnect): a session that was allowed went with it
+            appHost = nil
+            appRunning = nil
+            appStatus = nil
+            dropPending()
+            endHold()
+        }
     }
 
     /// The app's host asks: the fixed question in the app (an approval from before for the same viewer answers it). No answer within the time is no.
@@ -223,6 +246,7 @@ final class AppModel: ObservableObject {
             if let before = pending { before.answer.resume(returning: false) }
             pending = (asked, continuation)
             question = asked
+            if !active { notify("question-\(asked.session)", String(localized: "\(asked.viewer) wants to view your screen. Tap here to answer.")) }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(DeskHandshake.answerTime * 1_000_000_000))
                 guard let self, let open = self.pending, open.question.session == asked.session else { return }
@@ -233,21 +257,50 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// QuickDesk came to the front or went away. In the background the app's host cannot hold its connection (iOS suspends the app): it stops, and a
-    /// notification says QuickDesk has to stay open until the person shares.
+    /// QuickDesk came to the front or went away. In the background the app's host cannot hold its connection for long (iOS suspends the app): it goes on for some
+    /// seconds - the person may have left while iOS counts down to the broadcast, whose host then takes the session over -, then it stops, and a notification says
+    /// QuickDesk has to stay open until the person shares.
     func scene(active: Bool) {
         self.active = active
         if active {
+            endHold()
             readStatus()
             startAppHost()
-        } else if !extensionAlive, appHost != nil {
-            stopAppHost()
-            wasAway = true
-            let content = UNMutableNotificationContent()
-            content.title = "QuickDesk"
-            content.body = String(localized: "QuickDesk has to stay open until you share your screen.")
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "keep-open", content: content, trigger: nil))
+        } else if appHost != nil, letGo == nil {
+            holding = UIApplication.shared.beginBackgroundTask(withName: "quickdesk-host") { [weak self] in
+                MainActor.assumeIsolated { self?.letGoInBackground() }
+            }
+            letGo = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(AppModel.holdsInBackground * 1_000_000_000))
+                if !Task.isCancelled { self?.letGoInBackground() }
+            }
         }
+    }
+
+    private func letGoInBackground() {
+        guard !active, appHost != nil else { endHold(); return }
+        let shared = extensionAlive
+        if !shared {
+            wasAway = true
+            notify("keep-open", String(localized: "QuickDesk has to stay open until you share your screen."))
+        }
+        stopAppHost()
+    }
+
+    private func endHold() {
+        letGo?.cancel()
+        letGo = nil
+        guard holding != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(holding)
+        holding = .invalid
+    }
+
+    private func notify(_ identifier: String, _ text: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "QuickDesk"
+        content.body = text
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
 
     /// Online for the support: the app's host or the broadcast's is connected.
@@ -263,8 +316,10 @@ final class AppModel: ObservableObject {
         let read = bridge.status
         status = read
         if let read, read.isAlive {
-            // the broadcast's host holds the connection now
-            if appHost != nil { stopAppHost() }
+            // the broadcast's host takes the connection over: the app does NOT hang up - the server moves the allowed session only from an open socket and closes
+            // the app's itself (HostTurn)
+            if read.phase == .online { broadcastOnline = broadcastOnline ?? Date() } else { broadcastOnline = nil }
+            if appHost != nil, HostTurn.appLetsGo(broadcast: read, onlineSince: broadcastOnline) { stopAppHost() }
             allowedViewer = nil
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["keep-open"])
             if let id = read.deskId { deskId = id }
@@ -273,8 +328,9 @@ final class AppModel: ObservableObject {
             if read.phase == .failed, let word = read.problem { phase = .failed(word) }
             // the open question, once; it goes when it is answered or void
             if let asked = read.question, question?.session != asked.session { question = asked }
-            if read.question == nil { question = nil }
+            if read.question == nil, pending == nil { question = nil }
         } else {
+            broadcastOnline = nil
             if phase == .sharing { phase = target == nil ? .needAddress : .ready }
             if pending == nil { question = nil }
             startAppHost()

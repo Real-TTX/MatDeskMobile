@@ -9,7 +9,7 @@ import UserNotifications
 final class SampleHandler: RPBroadcastSampleHandler {
     private var host: QuickDeskHost?
     private var running: Task<Void, Never>?
-    private var heartbeat: Timer?
+    private var heartbeat: DispatchSourceTimer?
     private let bridge = Bridge()
     private let answers = AnswerBox()
 
@@ -49,12 +49,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
             self?.host?.renewPassword()
         }
         running = Task { await host.run() }
-        DispatchQueue.main.async {
-            self.heartbeat = Timer.scheduledTimer(withTimeInterval: HostStatus.heartbeatEvery, repeats: true) { [weak self] _ in
-                guard let self, let host = self.host else { return }
-                self.bridge?.status = host.status
-            }
+        // a timer of its own queue: it must not hang on the main thread's run loop - without a heartbeat the app takes the connection back after eight seconds
+        let heartbeat = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "info.schmoldt.quickdesk.heartbeat", qos: .utility))
+        heartbeat.schedule(deadline: .now() + HostStatus.heartbeatEvery, repeating: HostStatus.heartbeatEvery)
+        heartbeat.setEventHandler { [weak host] in
+            guard let host else { return }
+            bridge.status = host.status
         }
+        heartbeat.resume()
+        self.heartbeat = heartbeat
     }
 
     override func broadcastFinished() {
@@ -72,7 +75,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private func stop() {
-        heartbeat?.invalidate()
+        heartbeat?.cancel()
         heartbeat = nil
         running?.cancel()
         running = nil

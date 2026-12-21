@@ -24,7 +24,9 @@ Name **QuickDesk** ("QuickDesk iOS" only under the about lines), product MatDesk
   "Bildschirm freigeben" = `RPSystemBroadcastPickerView`, red bar, the FIXED question with default "Ablehnen", design, server line).
 - `Broadcast/SampleHandler.swift`: the extension is the host while the broadcast runs (the app is suspended in the background); before that the APP's host
   (`QuickDeskHost` role `.app`, no picture) holds the connection while QuickDesk is open, and a session allowed there becomes `approval.json` for the extension
-  (docs/CONCEPT.md › 2). Questions go to the app (status.json +
+  (docs/CONCEPT.md › 2). The app never hangs up because the extension lives: the server moves the session only from an open socket and closes the app's itself
+  (`HostTurn` in `Bridge.swift`, `TakeoverTests` with a small desk server); `QuickDeskHost.refresh` sends the last picture again while one is owed (ReplayKit is
+  silent while the screen stands still). In the background the app's host is held 20 s (`AppModel.scene`). Questions go to the app (status.json +
   Darwin knock + a notification); no answer within `DeskHandshake.answerTime` = no. ≤ 50 MB: no MatKit, no SwiftUI there.
 
 ## Rules

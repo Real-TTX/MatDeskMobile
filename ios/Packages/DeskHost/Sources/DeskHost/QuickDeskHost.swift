@@ -33,6 +33,12 @@ public final class QuickDeskHost: @unchecked Sendable {
     private var renew = false
     private let pictures = DispatchQueue(label: "info.schmoldt.quickdesk.pictures", qos: .userInteractive)
     private var busy = false
+    /// The last picture of the screen, and whether it (or a key picture of it) still has to go out: ReplayKit only sends pictures while the screen changes, so the
+    /// first one of a session that was moved here, and the last one before the screen stands still, have to come from here (`refresh`).
+    private var latest: (buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation)?
+    private var owed = false
+    /// How often a picture that is owed is tried again.
+    public static let refreshEvery: UInt64 = 200_000_000
     private let converter = FrameConverter()
     private var encoder: H264Encoder?
     private var tiles = TileEncoder()
@@ -150,7 +156,13 @@ public final class QuickDeskHost: @unchecked Sendable {
                 if !(await socket.ping()) { socket.close(); break }
             }
         }
-        defer { pinger.cancel() }
+        let refresher = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: QuickDeskHost.refreshEvery)
+                self?.refresh()
+            }
+        }
+        defer { pinger.cancel(); refresher.cancel() }
         await withTaskCancellationHandler {
             while let frame = await socket.receive() {
                 await handle(frame)
@@ -160,9 +172,15 @@ public final class QuickDeskHost: @unchecked Sendable {
         }
     }
 
+    /// The version as the server's log shows it: which of the two hosts it is, and the build ("0.1.0-broadcast.20261221.1741").
+    private var versionText: String {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return config.version + (role == .app ? "-app" : "-broadcast") + (build.map { "." + $0 } ?? "")
+    }
+
     func hello() -> AgentFrame {
         .event("hello", [
-            "protocol": AgentWire.protocolVersion, "version": config.version, "name": config.deviceName, "machine": config.deviceName, "user": "",
+            "protocol": AgentWire.protocolVersion, "version": versionText, "name": config.deviceName, "machine": config.deviceName, "user": "",
             "os": DeskHostInfo.systemDescription, "platform": DeskHostInfo.platform, "autoUpdate": false, "canUpdate": false,
             "plugins": [["id": "screen", "kind": "screen", "title": "Bildschirm", "microphone": false, "gamepad": false]],
             "deskFeatures": QuickDeskHost.deskFeatures,
@@ -235,16 +253,36 @@ public final class QuickDeskHost: @unchecked Sendable {
     /// A picture of the screen (ReplayKit's video sample). Dropped while nobody watches, while the one before is still being made, and when the rate or the viewer's
     /// answers say so.
     public func submit(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation) {
+        lock.withLock {
+            latest = (buffer, orientation)
+            owed = true
+        }
+        offer(buffer, orientation: orientation)
+    }
+
+    /// The last picture once more when it is still owed: it came before the session was here, the rate or the viewer's answers held it back, or a key picture is asked
+    /// for while the screen stands still.
+    func refresh() {
+        let again: (buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation)? = lock.withLock {
+            guard let latest, let stream, !stream.closed, owed || stream.owesKey else { return nil }
+            return latest
+        }
+        if let again { offer(again.buffer, orientation: again.orientation) }
+    }
+
+    private func offer(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation) {
         let upright = FrameConverter.upright(buffer, orientation: orientation)
-        let stream: ScreenStream? = lock.withLock {
+        // taken under the lock as a whole: the screen's pictures and `refresh` come from different threads
+        let taken: (stream: ScreenStream, key: Bool)? = lock.withLock {
             screen = upright
             guard !busy, let stream = self.stream, !stream.closed else { return nil }
-            return stream
+            let (take, key) = stream.mayTake()
+            guard take else { return nil }
+            busy = true
+            if latest?.buffer === buffer { owed = false }
+            return (stream, key)
         }
-        guard let stream else { return }
-        let (take, key) = stream.mayTake()
-        guard take else { return }
-        lock.withLock { busy = true }
+        guard let (stream, key) = taken else { return }
         pictures.async { [weak self] in
             guard let self else { return }
             self.make(buffer, orientation: orientation, upright: upright, stream: stream, key: key)

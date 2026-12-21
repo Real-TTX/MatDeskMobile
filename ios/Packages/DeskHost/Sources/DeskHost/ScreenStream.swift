@@ -113,6 +113,9 @@ public final class ScreenStream: @unchecked Sendable {
         }
     }
 
+    /// A key picture is still owed to the viewer (the stream is new, the viewer asked, or a picture was lost).
+    public var owesKey: Bool { lock.withLock { !closed && wantsKey } }
+
     /// The frames before a picture of this size: screen.monitor when the size or the kind of picture is new (the viewer makes its decoder anew; a key picture must follow).
     public func announce(screen: PixelSize, video: PixelSize, name: String) -> AgentFrame? {
         lock.withLock {

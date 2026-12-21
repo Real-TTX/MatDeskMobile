@@ -61,6 +61,21 @@ public struct HostStatus: Codable, Equatable, Sendable {
     public var isAlive: Bool { phase != .stopped && Date().timeIntervalSince(heartbeat) < HostStatus.heartbeatEvery * 4 }
 }
 
+/// Who holds the connection when the broadcast starts (docs/CONCEPT.md › 2, 4). The server moves an allowed session only while the app's socket is still open: the
+/// broadcast's attach must REPLACE it. The app hung up as soon as the extension said it lives (before it was connected), the server ended the session, and the
+/// extension came some 60 ms later to nothing - the supporter saw no picture and the session broke off (21.12.2026, desk.matcloud.info).
+public enum HostTurn {
+    /// The server closes the app's socket itself when the broadcast's host attaches. Only when it did not (the broadcast's host got another registration, say), the
+    /// app lets go on its own: this long after the broadcast's host was first seen online.
+    public static let patience: TimeInterval = 10
+
+    /// Whether the app's host has to stop now. `onlineSince`: when the app first saw the broadcast's host online (nil: not yet).
+    public static func appLetsGo(broadcast: HostStatus?, onlineSince: Date?, now: Date = Date()) -> Bool {
+        guard let broadcast, broadcast.isAlive, broadcast.phase == .online, let onlineSince else { return false }
+        return now.timeIntervalSince(onlineSince) >= patience
+    }
+}
+
 /// The person allowed a session in the app, before the screen was shared (docs/CONCEPT.md › 2): the broadcast's host accepts this viewer's next connection without
 /// asking again, until `until` (the password is still checked). Gone when the person ends the session or stops sharing.
 public struct HostApproval: Codable, Equatable, Sendable {

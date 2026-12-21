@@ -35,12 +35,16 @@ Der **Betrachter** auf dem Handy (der Supporter hilft vom iPhone aus) gehört ni
   1. Die App liest das Ziel. Das ist ein Link `quickdesk://open/<code>`, sonst der Hauptserver desk.matcloud.info oder eine eingetippte Adresse. Die App meldet sich
      an (`POST /api/desk/quick` mit `os: "ios"`, `device: "phone"|"tablet"`, Einladung oder Dauer-Link, `pcKey`) und zeigt **ID und Kennwort**.
   2. **Solange QuickDesk vorne ist und nichts freigegeben wird, hält die App selbst die Verbindung** (`QuickDeskHost`, Rolle `.app`): Das Gerät ist online, steht
-     in der Liste und kann gefragt werden. „Bereit …“ steht erst da, wenn die Verbindung steht. Geht die App in den Hintergrund, endet ihre Verbindung; eine Mitteilung
-     sagt „QuickDesk muss geöffnet bleiben, bis Sie Ihren Bildschirm freigeben.“
+     in der Liste und kann gefragt werden. „Bereit …“ steht erst da, wenn die Verbindung steht. Geht die App in den Hintergrund, hält sie ihre
+     Verbindung noch 20 Sekunden (die Person kann QuickDesk verlassen, während iOS zur Übertragung herunterzählt); dann endet sie, und eine Mitteilung sagt
+     „QuickDesk muss geöffnet bleiben, bis Sie Ihren Bildschirm freigeben.“
   3. Erlaubt die Person eine Sitzung in der App, hat die App noch **kein Bild**: Sie beantwortet `screen.open` (der Betrachter wartet), merkt sich die Erlaubnis
      (`QuickDesk/approval.json`: Name des Supporters, 5 Minuten) und fordert zu „Bildschirm freigeben“ auf.
   4. Startet die Übertragung, verbindet sich die Extension (Rolle `.broadcast`) mit demselben Token (`config.json`). Die zweite Verbindung ersetzt die erste
-     (DeskRegistry.Attach), die App hört auf (`mayConnect`). Beide Hosts sagen `handover` im Hello: Der Server (Matgate Schritt 17 B, ab 0.89.0) **zieht die angenommene
+     (DeskRegistry.Attach): Der **Server** schließt die Verbindung der App, und die App verbindet nicht neu (`mayConnect`). **Die App legt nie selbst auf**, wenn die
+     Extension sich meldet (`HostTurn`): Der Server zieht eine Sitzung nur von einer offenen Verbindung um. Bis zum 21.12.2026 legte sie auf, sobald die Extension „lebt“
+     schrieb, also vor deren Verbindung; die Sitzung endete, und der Supporter sah nie ein Bild (im Log von desk.matcloud.info: Sitzung zu Ende, 60 ms später die neue
+     Verbindung; nachgestellt in `TakeoverTests`). Beide Hosts sagen `handover` im Hello: Der Server (Matgate Schritt 17 B, ab 0.89.0) **zieht die angenommene
      Sitzung auf die neue Verbindung um** und schickt der Extension `desk.handover` (Sitzung, Betrachter, Modus, das `screen.open` des Betrachters). Die Extension macht mit
      dieser Sitzung weiter und schickt `screen.monitor` und ein Schlüsselbild; der Supporter sieht nur, dass das Bild beginnt. Ein Server vor 17 B beendet die Sitzung
      stattdessen; dann nimmt die Extension die nächste Verbindung dieses Supporters ohne zweite Frage an (`approval.json`, das Kennwort prüft sie weiter).
@@ -54,7 +58,10 @@ Der **Betrachter** auf dem Handy (der Supporter hilft vom iPhone aus) gehört ni
      Freigabe bleibt bereit. „Freigabe beenden“ beendet die Übertragung (`finishBroadcastWithError`).
 - **Die Frage ist fest:** Titel „Darf jemand Ihren Bildschirm ansehen?“, der Satz mit Name und Server-Adresse, darunter „Bedienen kann er dieses Gerät nicht“.
   **Ablehnen** ist der hervorgehobene Standard-Knopf, Zulassen steht darunter. Ein Design ergänzt nur seinen `questionNote` darunter und ändert nichts an der Frage.
-- **Bilder verlassen das Gerät nur für eine zugelassene Sitzung.** Vorher verwirft die Extension sie.
+- **Bilder verlassen das Gerät nur für eine zugelassene Sitzung.** Vorher behält die Extension nur das letzte im Speicher: ReplayKit liefert Bilder nur, solange sich der
+  Bildschirm ändert, und das eine Bild eines stillstehenden Bildschirms muss nach dem Umzug der Sitzung noch hinausgehen (`QuickDeskHost.refresh`, alle 200 ms, solange
+  ein Bild oder ein Schlüsselbild aussteht).
+- **Im Server-Log** steht in der Version, welcher der beiden Hosts sich verbindet und mit welchem Build: `0.1.0-app.<Build>`, `0.1.0-broadcast.<Build>`.
 - **Sicherheit wie auf dem PC:** Kennwort mit 6 Zeichen, auf dem Gerät erzeugt; der Server kennt es nicht. Drei Versuche, dann 30 s gesperrt. Mit der eigenen Einladung
   des Supporters entfällt das Kennwort, **nie** die Frage. Anonyme Betrachter werden ohne Frage abgelehnt (kein `anonymous` im Hello). Die Server-Adresse steht groß,
   der Name, den der Server sich gibt, nur klein („nennt sich …“). Gerät-ID: eine Zufalls-UUID im Schlüsselbund (nur dieses Gerät). Der Server sieht nur `PcKey`,
