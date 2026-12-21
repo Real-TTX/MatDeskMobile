@@ -224,13 +224,20 @@ struct ShareCard: View {
 
 /// "Bildschirm freigeben": the system's broadcast picker, preselected to QuickDesk's extension, behind a button of our own look.
 struct BroadcastButton: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let container = UIView()
-        let picker = RPSystemBroadcastPickerView(frame: .zero)
-        picker.preferredExtension = "info.schmoldt.quickdesk.broadcast"
-        picker.showsMicrophoneButton = false
-        picker.translatesAutoresizingMaskIntoConstraints = false
-        let label = UIButton(configuration: {
+    func makeUIView(context: Context) -> BroadcastButtonView { BroadcastButtonView() }
+    func updateUIView(_ uiView: BroadcastButtonView, context: Context) {}
+}
+
+/// Our button takes the tap and presses the picker's own button: the picker made its button once, for the size it had then, and does not
+/// lay it out again – made with no size, that button sat at an endless place with no size and a tap on the picker reached nothing
+/// (21.12.2026). The picker stays below ours, its button over the whole area: iPadOS shows the system's sheet beside that button.
+final class BroadcastButtonView: UIView {
+    static let extensionId = "info.schmoldt.quickdesk.broadcast"
+    let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 52, height: 52))
+    let button: UIButton
+
+    init() {
+        button = UIButton(configuration: {
             var configuration = UIButton.Configuration.filled()
             configuration.title = String(localized: "Share screen")
             configuration.image = UIImage(systemName: "rectangle.on.rectangle")
@@ -239,26 +246,38 @@ struct BroadcastButton: UIViewRepresentable {
             configuration.baseBackgroundColor = UIColor(red: 0x93 / 255, green: 0x33 / 255, blue: 0xEA / 255, alpha: 1)
             return configuration
         }())
-        label.isUserInteractionEnabled = false
-        label.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(label)
-        container.addSubview(picker)
-        for view in [label, picker] {
-            NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: container.leadingAnchor), view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-                view.topAnchor.constraint(equalTo: container.topAnchor), view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            ])
+        super.init(frame: CGRect(x: 0, y: 0, width: 52, height: 52))
+        picker.preferredExtension = Self.extensionId
+        picker.showsMicrophoneButton = false
+        picker.accessibilityElementsHidden = true
+        for inner in pickerButtons {
+            inner.setImage(nil, for: .normal)
+            inner.imageView?.alpha = 0
         }
-        // the picker's own button covers ours, invisible: a tap on it opens the system's sheet
-        for case let button as UIButton in picker.subviews {
-            button.imageView?.alpha = 0
-            button.setImage(nil, for: .normal)
-        }
-        picker.accessibilityLabel = String(localized: "Share screen")
-        return container
+        addSubview(picker)
+        addSubview(button)
+        button.addAction(UIAction { [weak self] _ in self?.openSystemSheet() }, for: .primaryActionTriggered)
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        picker.frame = bounds
+        button.frame = bounds
+        for inner in pickerButtons { inner.frame = picker.bounds }
+    }
+
+    /// The buttons of the picker (one): what a tap on the picker would press.
+    var pickerButtons: [UIButton] { picker.subviews.compactMap { $0 as? UIButton } }
+
+    /// Presses the picker's button with the events it listens to: the system's sheet "Bildschirm übertragen" opens, QuickDesk chosen.
+    func openSystemSheet() {
+        for inner in pickerButtons {
+            inner.sendActions(for: inner.allControlEvents.isEmpty ? .touchUpInside : inner.allControlEvents)
+        }
+    }
 }
 
 /// The fixed question - always the same sentence, default "Ablehnen"; a design only adds its note below it.

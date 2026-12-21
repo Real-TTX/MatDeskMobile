@@ -1,4 +1,5 @@
 import DeskHost
+import SwiftUI
 import XCTest
 @testable import QuickDesk
 
@@ -25,5 +26,29 @@ final class QuickDeskTests: XCTestCase {
 
     func testADesignAccentIsTakenPerMode() {
         XCTAssertNotNil(DeskColors.accent(nil, dark: false))
+    }
+
+    /// 21.12.2026 the button did nothing: the picker's own button sat at an endless place with no size. Now ours takes the tap and presses
+    /// the picker's – the system's sheet itself does not open in the simulator (no ReplayKit there), so this checks the way to it.
+    @MainActor
+    func testShareScreenPressesTheButtonOfTheSystemsPicker() throws {
+        let host = UIHostingController(rootView: BroadcastButton().frame(width: 330, height: 52))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        host.view.layoutIfNeeded()
+        var stack: [UIView] = [host.view]
+        var found: BroadcastButtonView?
+        while let view = stack.popLast(), found == nil { found = view as? BroadcastButtonView; stack += view.subviews }
+        let view = try XCTUnwrap(found)
+        XCTAssertEqual(view.picker.preferredExtension, BroadcastButtonView.extensionId)
+        let inner = try XCTUnwrap(view.pickerButtons.first, "the picker has its button")
+        XCTAssertEqual(inner.frame, view.picker.bounds, "over the whole area, not at an endless place")
+        XCTAssertEqual(view.bounds.size, CGSize(width: 330, height: 52))
+        let center = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        XCTAssertTrue(window.hitTest(center, with: nil) === view.button, "a tap lands on our button")
+        let listened = inner.allTargets.flatMap { inner.actions(forTarget: $0, forControlEvent: inner.allControlEvents) ?? [] }
+        XCTAssertFalse(listened.isEmpty, "the picker's button listens to the events ours sends it")
     }
 }
