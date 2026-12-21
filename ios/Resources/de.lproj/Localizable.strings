@@ -23,6 +23,7 @@
 "PASSWORD" = "KENNWORT";
 "New password" = "Neues Kennwort";
 "Your support can only view your screen – nobody can operate this device. Before anyone sees it, you are always asked here." = "Ihr Support kann Ihren Bildschirm nur ansehen – niemand kann dieses Gerät bedienen. Bevor jemand etwas sieht, werden Sie hier immer gefragt.";
+"While QuickDesk is in front, this device does not lock by itself. In other apps it can – iOS then ends the sharing. For the time being, set “Auto-Lock” to “Never” in Settings › Display & Brightness." = "Solange QuickDesk vorne ist, sperrt sich dieses Gerät nicht von selbst. In anderen Apps schon – dann beendet iOS die Freigabe. Stellen Sie dafür vorübergehend „Automatische Sperre“ auf „Nie“: Einstellungen › Anzeige & Helligkeit.";
 "Stop sharing" = "Freigabe beenden";
 "Ready. Tell your support your ID and password." = "Bereit. Nennen Sie Ihrem Support ID und Kennwort.";
 "The connection broke – QuickDesk reconnects." = "Die Verbindung ist abgebrochen – QuickDesk verbindet neu.";

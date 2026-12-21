@@ -24,6 +24,15 @@ final class QuickDeskTests: XCTestCase {
         XCTAssertFalse(key?.contains(id) ?? true)
     }
 
+    @MainActor
+    func testTheScreenStaysOnDuringASessionAndForAWhileWhenWaiting() {
+        let long = AppModel.waitsAwake + 1
+        XCTAssertTrue(AppModel.staysAwake(active: true, busy: true, waiting: false, frontFor: long), "sharing, asked or allowed: as long as it takes")
+        XCTAssertTrue(AppModel.staysAwake(active: true, busy: false, waiting: true, frontFor: 60))
+        XCTAssertFalse(AppModel.staysAwake(active: true, busy: false, waiting: true, frontFor: long), "a forgotten QuickDesk does not empty the battery")
+        XCTAssertFalse(AppModel.staysAwake(active: false, busy: true, waiting: true, frontFor: 1), "not in front: iOS does not let it")
+    }
+
     func testADesignAccentIsTakenPerMode() {
         XCTAssertNotNil(DeskColors.accent(nil, dark: false))
     }

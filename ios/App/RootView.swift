@@ -179,6 +179,8 @@ struct ShareCard: View {
                     .font(.headline)
                 Text("Your support can only view your screen – nobody can operate this device. Before anyone sees it, you are always asked here.")
                     .font(.callout).foregroundStyle(.secondary)
+                Text("While QuickDesk is in front, this device does not lock by itself. In other apps it can – iOS then ends the sharing. For the time being, set “Auto-Lock” to “Never” in Settings › Display & Brightness.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Button(role: .destructive) { model.stopSharing() } label: {
                     Label("Stop sharing", systemImage: "stop.circle.fill").frame(maxWidth: .infinity)
                 }

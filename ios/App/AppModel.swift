@@ -54,6 +54,10 @@ final class AppModel: ObservableObject {
     private var holding = UIBackgroundTaskIdentifier.invalid
     private var letGo: Task<Void, Never>?
     static let holdsInBackground: TimeInterval = 20
+    /// Since when QuickDesk is in front (staysAwake).
+    private var frontSince = Date()
+    /// How long the screen stays on for somebody who only waits to be called.
+    static let waitsAwake: TimeInterval = 10 * 60
 
     init() {
         bridge?.observe(.status) { [weak self] in
@@ -264,6 +268,7 @@ final class AppModel: ObservableObject {
         self.active = active
         if active {
             endHold()
+            frontSince = Date()
             readStatus()
             startAppHost()
         } else if appHost != nil, letGo == nil {
@@ -303,6 +308,21 @@ final class AppModel: ObservableObject {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
 
+    // ---- the screen stays on ----
+
+    /// iOS ends the broadcast when the screen locks (21.12.2026, on a real iPhone), and nobody can start it again but the person. So the device does not lock by itself
+    /// while QuickDesk is in front and shares, is asked or was just allowed - and for ten minutes while it only waits. In another app iOS leaves no way: the card says
+    /// where the person sets "Auto-Lock".
+    static func staysAwake(active: Bool, busy: Bool, waiting: Bool, frontFor: TimeInterval) -> Bool {
+        active && (busy || (waiting && frontFor < waitsAwake))
+    }
+
+    private func keepAwake() {
+        let awake = AppModel.staysAwake(active: active, busy: isSharing || allowedViewer != nil || question != nil, waiting: appHost != nil,
+                                        frontFor: Date().timeIntervalSince(frontSince))
+        if UIApplication.shared.isIdleTimerDisabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
+    }
+
     /// Online for the support: the app's host or the broadcast's is connected.
     var isOnline: Bool { isSharing ? status?.phase == .online : appStatus?.phase == .online }
 
@@ -335,6 +355,7 @@ final class AppModel: ObservableObject {
             if pending == nil { question = nil }
             startAppHost()
         }
+        keepAwake()
     }
 
     func answer(_ allow: Bool) {

@@ -115,6 +115,11 @@ Drehen und Skalieren übernimmt VideoToolbox (`VTPixelRotationSession`, `VTPixel
   mit Baseline-SPS), App-Tests im Simulator, das Release-Archiv mit Extension, und eine **Live-Anmeldung an desk.matcloud.info** (Host online, Hello angenommen).
   Noch nicht ausprobiert: quer gehalten (die Drehrichtung von `RPVideoSampleOrientationKey`, `.left` → 90° im Uhrzeigersinn, ist angenommen), iPad, lange Sitzungen. ReplayKit
   läuft nicht im Simulator.
+- **Automatische Sperre:** Sperrt sich der Bildschirm, beendet iOS die Übertragung; nur die Person kann sie neu starten (21.12.2026, echtes iPhone). Solange QuickDesk vorne
+  ist, hält die App den Bildschirm an (`AppModel.staysAwake`: in einer Sitzung immer, beim bloßen Warten 10 Minuten). In anderen Apps geht das nicht (`isIdleTimerDisabled`
+  gilt nur im Vordergrund); die Karte nennt dafür die Einstellung „Automatische Sperre“.
+- **Zwischenablage:** noch keine (`screen.desk.features`: `clipboard: false`; der Kern lässt in „view“ vom Betrachter keine durch, `ViewOnly.Allowed`). iOS gibt Apps die
+  Zwischenablage nur im Vordergrund, es ginge also nur in QuickDesk selbst auf Knopfdruck.
 - **Mitteilungen anderer Apps** sind im Bild. Die App weist darauf hin.
 - **TestFlight/App Store:** Team 2U22ALD472 wie die anderen Apps. Die App-ID samt App-Gruppe und Extension muss im Developer-Konto angelegt werden; das macht der User
   oder `testflight.sh` beim ersten Hochladen (noch nicht da, siehe `docs/RELEASE.md` der anderen Mobile-Repos). Für die Prüfung braucht es einen Hinweis, dass nur
