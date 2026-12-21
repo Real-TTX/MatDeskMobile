@@ -4,8 +4,22 @@ import ImageIO
 
 /// The desk host of QuickDesk on the phone (Mat.Agent `Desk/DeskHost.cs` for a host that can only be watched): registers (POST /api/desk/quick, again when the server
 /// forgot the token), connects outwards (/api/desk/attach) and says its hello, answers the handshake (DeskHandshake) and the screen (ScreenStream), and connects
-/// again with a growing pause when the connection breaks. Runs in the broadcast extension while the person shares the screen.
+/// again with a growing pause when the connection breaks.
+///
+/// Two of them take turns on the same registration (docs/CONCEPT.md › 2): the APP's (role .app) while QuickDesk is open and nothing is shared - the device is online,
+/// can be found and asked, but has no picture: an accepted session's screen.open is answered with `waitingForBroadcast`, and the approval is kept (Bridge.approval)
+/// so the broadcast's host accepts the supporter's next connection without asking again. The BROADCAST EXTENSION's (role .broadcast) while the screen is shared: its
+/// attach takes the server's socket over (the app's host stops, `mayConnect`). The server ties a session to the socket it began on, so the takeover ends a
+/// session of the app's host; the supporter connects again ("Neu verbinden").
 public final class QuickDeskHost: @unchecked Sendable {
+    public enum Role: Sendable { case app, broadcast }
+
+    /// The answer to screen.open while the app's host holds the connection (the viewer shows it; host texts are German like Mat.Agent's).
+    public static let waitingForBroadcast = "Die Sitzung ist erlaubt. Die Person startet jetzt die Bildschirmfreigabe auf dem Gerät – bitte gleich neu verbinden."
+
+    public let role: Role
+    /// Asked before every connection attempt: false ends run() (the app's host, once the broadcast's host is there).
+    public var mayConnect: (@Sendable () -> Bool)?
     public static let deskFeatures = ["viewmode", "viewonly"]
     public static let pingEvery: UInt64 = 20
 
@@ -30,8 +44,9 @@ public final class QuickDeskHost: @unchecked Sendable {
     /// The state changed (phase, id, question, viewer): the extension writes the status for the app.
     public var changed: (@Sendable (HostStatus) -> Void)?
 
-    public init(config: HostConfig, confirm: @escaping @Sendable (DeskQuestion) async -> Bool, session: URLSession = .shared) {
+    public init(config: HostConfig, role: Role = .broadcast, confirm: @escaping @Sendable (DeskQuestion) async -> Bool, session: URLSession = .shared) {
         self.config = config
+        self.role = role
         api = DeskServerAPI(server: config.target.server, session: session)
         screen = config.screen
         registration = config.registration
@@ -70,6 +85,7 @@ public final class QuickDeskHost: @unchecked Sendable {
     public func run() async {
         var pause: UInt64 = 1
         while !Task.isCancelled {
+            if let mayConnect, !mayConnect() { break }
             if lock.withLock({ registration == nil }) {
                 set(.starting)
                 do {
@@ -93,6 +109,7 @@ public final class QuickDeskHost: @unchecked Sendable {
                 }
             }
             guard let token = lock.withLock({ registration?.attachToken }) else { continue }
+            if let mayConnect, !mayConnect() { break }
             let socket = HostSocket()
             do {
                 try await socket.connect(api.attachURL, token: token)
@@ -182,6 +199,11 @@ public final class QuickDeskHost: @unchecked Sendable {
     private func answer(_ request: AgentFrame) async {
         guard request.op == "screen.open", let session = request.text("session"), session == handshake.acceptedSession else {
             await send(AgentFrame(id: request.id, kind: "res", op: request.op, error: request.op == "screen.open" ? "Die Sitzung ist nicht zugelassen." : "Das bietet dieses Gerät nicht an."))
+            return
+        }
+        guard role == .broadcast else {
+            // no picture in the app: the broadcast's host takes the next connection (its approval is in Bridge.approval)
+            await send(AgentFrame(id: request.id, kind: "res", op: request.op, error: QuickDeskHost.waitingForBroadcast))
             return
         }
         let stream = ScreenStream(open: request)

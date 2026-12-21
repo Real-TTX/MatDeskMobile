@@ -30,6 +30,36 @@ final class LiveTests: XCTestCase {
         running.cancel()
         _ = await running.value
     }
+
+    /// After a restart the server has forgotten the token (401 on the attach): the host registers again with the same PcKey and gets its id back.
+    func testAForgottenTokenIsRegisteredAgainWithTheSamePcKey() async throws {
+        guard let address = ProcessInfo.processInfo.environment["QUICKDESK_LIVE_SERVER"], let server = URL(string: address) else {
+            throw XCTSkip("QUICKDESK_LIVE_SERVER is not set")
+        }
+        let target = QuickDeskTarget(server: server)
+        let pcKey = PcKey.compute(machineId: UUID().uuidString, server: server)
+        let first = try await DeskServerAPI(server: server).register(name: "QuickDesk Test (CI)", version: "0.1.0-test", device: "phone", target: target, pcKey: pcKey).0
+        var forgotten = first
+        forgotten.attachToken = "mdq_" + String(repeating: "x", count: 43)
+        let config = HostConfig(target: target, deviceName: "QuickDesk Test (CI)", device: "phone", version: "0.1.0-test", password: DeskHandshake.newPassword(),
+                                pcKey: pcKey, registration: forgotten, screen: PixelSize(width: 1179, height: 2556))
+        let host = QuickDeskHost(config: config, role: .app) { _ in false }
+        let online = expectation(description: "online")
+        online.assertForOverFulfill = false
+        let seen = Seen()
+        host.changed = { status in
+            if status.phase == .online { seen.online = true; online.fulfill() }
+            if status.phase == .failed { seen.problem = status.problem; online.fulfill() }
+        }
+        let running = Task { await host.run() }
+        await fulfillment(of: [online], timeout: 30)
+        XCTAssertNil(seen.problem)
+        XCTAssertNotEqual(host.status.registration?.attachToken, forgotten.attachToken, "a new token after the 401")
+        XCTAssertEqual(host.status.deskId, first.deskId, "the same id for the same PcKey")
+        print("live: forgotten token for \(first.deskId) registered again as \(host.status.deskId ?? "-")")
+        running.cancel()
+        _ = await running.value
+    }
 }
 
 final class Seen: @unchecked Sendable {

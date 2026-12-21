@@ -1,7 +1,6 @@
 /* QuickDesk iOS – German. Keys are the English texts of the code (node scripts/check-strings.mjs lists what is missing). */
 
 "End the current sharing first, then open the link again." = "Beenden Sie zuerst die laufende Freigabe und öffnen Sie den Link dann noch einmal.";
-"The server cannot be reached right now. Check the internet connection; QuickDesk tries again when you start sharing." = "Der Server ist gerade nicht erreichbar. Prüfen Sie die Internetverbindung; QuickDesk versucht es erneut, wenn Sie die Freigabe starten.";
 "Your support has switched QuickDesk off on this server." = "Ihr Support hat QuickDesk auf diesem Server ausgeschaltet.";
 "This server only takes QuickDesk with an invitation. Ask your support for a link." = "Dieser Server nimmt QuickDesk nur mit Einladung an. Bitten Sie Ihren Support um einen Link.";
 "The invitation is not valid (any more). Ask your support for a new link." = "Die Einladung gilt nicht (mehr). Bitten Sie Ihren Support um einen neuen Link.";
@@ -25,8 +24,6 @@
 "New password" = "Neues Kennwort";
 "Your support can only view your screen – nobody can operate this device. Before anyone sees it, you are always asked here." = "Ihr Support kann Ihren Bildschirm nur ansehen – niemand kann dieses Gerät bedienen. Bevor jemand etwas sieht, werden Sie hier immer gefragt.";
 "Stop sharing" = "Freigabe beenden";
-"Tap “Share screen” and then “Start Broadcast”. Then tell your support your ID and password. Before your support sees anything, QuickDesk asks you." = "Tippen Sie auf „Bildschirm freigeben“ und dann auf „Übertragung starten“. Nennen Sie Ihrem Support danach ID und Kennwort. Bevor Ihr Support etwas sieht, fragt QuickDesk Sie.";
-"While sharing, iOS shows a red symbol at the top. Notifications can show up on the picture – QuickDesk asks before anyone watches." = "Während der Freigabe zeigt iOS oben ein rotes Symbol. Mitteilungen können im Bild erscheinen – QuickDesk fragt, bevor jemand zusieht.";
 "Ready. Tell your support your ID and password." = "Bereit. Nennen Sie Ihrem Support ID und Kennwort.";
 "The connection broke – QuickDesk reconnects." = "Die Verbindung ist abgebrochen – QuickDesk verbindet neu.";
 "Share screen" = "Bildschirm freigeben";
@@ -43,3 +40,9 @@
 "calls itself “%@”" = "nennt sich „%@“";
 "Provided with MatDesk" = "Bereitgestellt mit MatDesk";
 "for iPhone and iPad" = "für iPhone und iPad";
+"You allowed %@ to view your screen." = "Sie haben %@ erlaubt, Ihren Bildschirm anzusehen.";
+"Now tap “Share screen” and then “Start Broadcast”. Your support then connects again and sees your screen." = "Tippen Sie jetzt auf „Bildschirm freigeben“ und dann auf „Übertragung starten“. Ihr Support verbindet sich danach neu und sieht Ihren Bildschirm.";
+"Do not share" = "Doch nicht freigeben";
+"Keep QuickDesk open. Before your support sees anything, QuickDesk asks you here – then you share your screen." = "Lassen Sie QuickDesk geöffnet. Bevor Ihr Support etwas sieht, fragt QuickDesk Sie hier – danach geben Sie den Bildschirm frei.";
+"QuickDesk has to stay open until you share your screen." = "QuickDesk muss geöffnet bleiben, bis Sie Ihren Bildschirm freigeben.";
+"You can also share right away: then your support sees the screen as soon as you allow it. While sharing, iOS shows a red symbol at the top. Notifications can show up on the picture – QuickDesk asks before anyone watches." = "Sie können auch gleich freigeben: Dann sieht Ihr Support den Bildschirm, sobald Sie es erlauben. Während der Freigabe zeigt iOS oben ein rotes Symbol. Mitteilungen können im Bild erscheinen – QuickDesk fragt, bevor jemand zusieht.";

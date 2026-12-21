@@ -30,16 +30,26 @@ Der **Betrachter** auf dem Handy (der Supporter hilft vom iPhone aus) gehört ni
   unmöglich: Ein Zeiger oder eine Markierung des Supporters wäre nur in QuickDesk selbst zu sehen und damit nutzlos. Der Supporter erklärt deshalb am Telefon. Ein
   „Zeigen“ als Overlay gibt es nur auf Android (Abschnitt 6).
 - **Wer die Verbindung hält.** Die App wird ausgesetzt, sobald die Person zu einer anderen App wechselt. Die Extension läuft dagegen, solange die Übertragung läuft.
-  Darum ist **die Extension der Host**, die App bereitet nur vor:
+  Darum gibt es **zwei Hosts auf derselben Anmeldung** (seit 21.12.2026, nach dem ersten TestFlight-Versuch: vorher war das Gerät ohne Freigabe nie erreichbar,
+  obwohl die App schon „Bereit“ sagte):
   1. Die App liest das Ziel. Das ist ein Link `quickdesk://open/<code>`, sonst der Hauptserver desk.matcloud.info oder eine eingetippte Adresse. Die App meldet sich
-     an (`POST /api/desk/quick` mit `os: "ios"`, `device: "phone"|"tablet"`, Einladung oder Dauer-Link, `pcKey`) und zeigt **ID und Kennwort** sofort.
-  2. Sie schreibt alles für die Extension in die App-Gruppe (`QuickDesk/config.json`: Ziel, Anmeldung, Kennwort, Gerätename, Bildschirmgröße).
-  3. Startet die Übertragung, verbindet sich die Extension (`/api/desk/attach`). Eine zweite Verbindung mit demselben Token ersetzt die erste, das trägt der Server
-     schon (DeskRegistry.Attach). Erst jetzt ist das Gerät für den Supporter **online**. Ohne Freigabe ist es also nie erreichbar.
-  4. Die **Frage** stellt die App. Die Extension hat kein Fenster. Sie schreibt die Frage in `status.json` und klopft per Darwin-Notification. Ist die App vorne, zeigt sie
+     an (`POST /api/desk/quick` mit `os: "ios"`, `device: "phone"|"tablet"`, Einladung oder Dauer-Link, `pcKey`) und zeigt **ID und Kennwort**.
+  2. **Solange QuickDesk vorne ist und nichts freigegeben wird, hält die App selbst die Verbindung** (`QuickDeskHost`, Rolle `.app`): Das Gerät ist online, steht
+     in der Liste und kann gefragt werden. „Bereit …“ steht erst da, wenn die Verbindung steht. Geht die App in den Hintergrund, endet ihre Verbindung; eine Mitteilung
+     sagt „QuickDesk muss geöffnet bleiben, bis Sie Ihren Bildschirm freigeben.“
+  3. Erlaubt die Person eine Sitzung in der App, hat die App noch **kein Bild**: Sie beantwortet `screen.open` mit „Die Sitzung ist erlaubt. Die Person startet jetzt die
+     Bildschirmfreigabe …“, merkt sich die Erlaubnis (`QuickDesk/approval.json`: Name des Supporters, 5 Minuten) und fordert zu „Bildschirm freigeben“ auf.
+  4. Startet die Übertragung, verbindet sich die Extension (Rolle `.broadcast`) mit demselben Token (`config.json`). Die zweite Verbindung ersetzt die erste
+     (DeskRegistry.Attach), die App hört auf (`mayConnect`). **Der Server bindet eine Sitzung an die Verbindung, auf der sie begann:** Der Wechsel beendet die Sitzung der
+     App, der Supporter verbindet sich einmal neu („Neu verbinden“). Diesen Supporter nimmt die Extension dann ohne zweite Frage an (das Kennwort prüft sie weiter).
+     Wer gleich freigibt, bevor der Supporter sich meldet, hat keinen Wechsel. Eine Übergabe der laufenden Sitzung bräuchte einen Umbau des Relays im Kern
+     (DeskRelay hält den Host-Link der Sitzung fest), offen.
+  5. Endet die Übertragung, hält wieder die App die Verbindung (wenn sie vorne ist). Ein vergessenes Token (Server-Neustart, 401 beim Attach) meldet jeder der beiden
+     Hosts neu an, mit demselben PcKey bekommt er dieselbe ID (live geprüft, LiveTests).
+  6. Die **Frage** stellt immer die App. Die Extension hat kein Fenster. Sie schreibt die Frage in `status.json` und klopft per Darwin-Notification. Ist die App vorne, zeigt sie
      die Frage sofort als Vollbild. Ist sie es nicht, bringt eine Mitteilung „… möchte Ihren Bildschirm ansehen. Tippen Sie hier, um zu antworten.“ die Person in die App.
      Die Antwort geht über `answer.json` zurück. Ohne Antwort in 170 s gilt **Ablehnen**; der Server gibt nach 3 Minuten auf.
-  5. Läuft eine Sitzung, zeigt die App oben den **roten Balken** „*Name* sieht Ihren Bildschirm – Beenden“. „Beenden“ schließt die Sitzung (`screen.ended`), die
+  7. Läuft eine Sitzung, zeigt die App oben den **roten Balken** „*Name* sieht Ihren Bildschirm – Beenden“. „Beenden“ schließt die Sitzung (`screen.ended`), die
      Freigabe bleibt bereit. „Freigabe beenden“ beendet die Übertragung (`finishBroadcastWithError`).
 - **Die Frage ist fest:** Titel „Darf jemand Ihren Bildschirm ansehen?“, der Satz mit Name und Server-Adresse, darunter „Bedienen kann er dieses Gerät nicht“.
   **Ablehnen** ist der hervorgehobene Standard-Knopf, Zulassen steht darunter. Ein Design ergänzt nur seinen `questionNote` darunter und ändert nichts an der Frage.

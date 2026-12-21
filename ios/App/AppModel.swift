@@ -5,8 +5,9 @@ import UIKit
 import UserNotifications
 
 /// What QuickDesk shows and does (the window of the desktop's QuickDesk, MatDeskDesktop `src/QuickDesk`): where it connects (a link `quickdesk://open/<code>`, else the
-/// master server or an address the person types - not remembered beyond this use), the ID and the password, the question and the red bar. The connection itself is
-/// the broadcast extension's while the person shares the screen; before that the app registers only, so the ID can be told at once.
+/// master server or an address the person types - not remembered beyond this use), the ID and the password, the question and the red bar.
+/// The connection: while QuickDesk is open and nothing is shared, the app's own host holds it (online, can be asked; no picture). While the screen is shared, the
+/// broadcast extension's host holds it (docs/CONCEPT.md › 2). A session allowed in the app is kept as an approval for the extension.
 @MainActor
 final class AppModel: ObservableObject {
     enum Phase: Equatable {
@@ -32,11 +33,21 @@ final class AppModel: ObservableObject {
     @Published private(set) var serverName: String?
     @Published var question: DeskQuestion?
     @Published private(set) var problem: String?
+    /// The state of the app's own host (nil while it does not run).
+    @Published private(set) var appStatus: HostStatus?
+    /// The person allowed a session in the app: now the screen must be shared (the card says so).
+    @Published private(set) var allowedViewer: String?
+    /// QuickDesk went to the background without sharing: it was offline meanwhile.
+    @Published private(set) var wasAway = false
 
     private let bridge = Bridge()
     private var registration: QuickRegistration?
     private var pcKey: String?
     private var poll: Timer?
+    private var appHost: QuickDeskHost?
+    private var appRunning: Task<Void, Never>?
+    private var pending: (question: DeskQuestion, answer: CheckedContinuation<Bool, Never>)?
+    private var active = true
 
     init() {
         bridge?.observe(.status) { [weak self] in
@@ -53,6 +64,11 @@ final class AppModel: ObservableObject {
             Task { await loadBrand() }
         }
         readStatus()
+        #if DEBUG
+        // tests in the simulator: a link without the system asking first (SIMCTL_CHILD_QUICKDESK_OPEN=quickdesk://open/<code>)
+        if let link = ProcessInfo.processInfo.environment["QUICKDESK_OPEN"], let url = URL(string: link) { open(url) }
+        #endif
+        startAppHost()
         poll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.readStatus() }
         }
@@ -83,6 +99,7 @@ final class AppModel: ObservableObject {
 
     func changeServer() {
         guard status?.isAlive != true else { return }
+        stopAppHost()
         target = nil
         brand = nil
         logo = nil
@@ -93,6 +110,9 @@ final class AppModel: ObservableObject {
     }
 
     private func start(_ found: QuickDeskTarget) {
+        stopAppHost()
+        bridge?.approval = nil
+        allowedViewer = nil
         target = found
         brand = nil
         logo = nil
@@ -122,12 +142,13 @@ final class AppModel: ObservableObject {
             deskId = registered.deskId
             phase = status?.isAlive == true ? .sharing : .ready
             writeConfig()
+            startAppHost()
         } catch RegistrationError.refused(let word) {
             phase = .failed(word)
         } catch {
-            // not reachable now: the extension registers itself when the sharing starts
+            // not reachable now: the app's host keeps trying (it registers itself)
             phase = .ready
-            problem = String(localized: "The server cannot be reached right now. Check the internet connection; QuickDesk tries again when you start sharing.")
+            startAppHost()
         }
     }
 
@@ -146,6 +167,92 @@ final class AppModel: ObservableObject {
                                     screen: PixelSize(width: Int(bounds.width), height: Int(bounds.height)))
     }
 
+    // ---- the app's own host: online while QuickDesk is open and nothing is shared ----
+
+    private var extensionAlive: Bool { bridge?.status?.isAlive == true }
+
+    func startAppHost() {
+        guard appHost == nil, active, !extensionAlive, let target, phase == .ready else { return }
+        let bounds = UIScreen.main.nativeBounds
+        let config = HostConfig(target: target, deviceName: DeviceIdentity.name, device: DeviceIdentity.device, version: DeviceIdentity.version,
+                                password: password, pcKey: pcKey, registration: registration,
+                                screen: PixelSize(width: Int(bounds.width), height: Int(bounds.height)))
+        let host = QuickDeskHost(config: config, role: .app) { [weak self] question in
+            await self?.ask(question) ?? false
+        }
+        let bridge = self.bridge
+        host.mayConnect = { !(bridge?.status?.isAlive == true) }
+        host.changed = { [weak self] status in
+            Task { @MainActor in self?.appHostChanged(status) }
+        }
+        appHost = host
+        appStatus = host.status
+        appRunning = Task { await host.run() }
+    }
+
+    func stopAppHost() {
+        appRunning?.cancel()
+        appRunning = nil
+        appHost = nil
+        appStatus = nil
+        if let pending {
+            self.pending = nil
+            pending.answer.resume(returning: false)
+            if question?.session == pending.question.session { question = nil }
+        }
+    }
+
+    private func appHostChanged(_ status: HostStatus) {
+        guard appHost != nil else { return }
+        appStatus = status
+        if let renewed = status.registration, renewed != registration {
+            // a new token (the server had forgotten the old one): the extension takes this one
+            registration = renewed
+            deskId = renewed.deskId
+            writeConfig()
+        }
+        if status.phase == .online { problem = nil; wasAway = false }
+        if status.phase == .failed, let word = status.problem { phase = .failed(word) }
+        if status.phase == .stopped { appHost = nil; appRunning = nil }
+    }
+
+    /// The app's host asks: the fixed question in the app (an approval from before for the same viewer answers it). No answer within the time is no.
+    private func ask(_ asked: DeskQuestion) async -> Bool {
+        if bridge?.approval?.approves(asked) == true { return true }
+        return await withCheckedContinuation { continuation in
+            if let before = pending { before.answer.resume(returning: false) }
+            pending = (asked, continuation)
+            question = asked
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(DeskHandshake.answerTime * 1_000_000_000))
+                guard let self, let open = self.pending, open.question.session == asked.session else { return }
+                self.pending = nil
+                if self.question?.session == asked.session { self.question = nil }
+                open.answer.resume(returning: false)
+            }
+        }
+    }
+
+    /// QuickDesk came to the front or went away. In the background the app's host cannot hold its connection (iOS suspends the app): it stops, and a
+    /// notification says QuickDesk has to stay open until the person shares.
+    func scene(active: Bool) {
+        self.active = active
+        if active {
+            readStatus()
+            startAppHost()
+        } else if !extensionAlive, appHost != nil {
+            stopAppHost()
+            wasAway = true
+            let content = UNMutableNotificationContent()
+            content.title = "QuickDesk"
+            content.body = String(localized: "QuickDesk has to stay open until you share your screen.")
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "keep-open", content: content, trigger: nil))
+        }
+    }
+
+    /// Online for the support: the app's host or the broadcast's is connected.
+    var isOnline: Bool { isSharing ? status?.phase == .online : appStatus?.phase == .online }
+
     // ---- the sharing ----
 
     var isSharing: Bool { status?.isAlive == true }
@@ -156,6 +263,10 @@ final class AppModel: ObservableObject {
         let read = bridge.status
         status = read
         if let read, read.isAlive {
+            // the broadcast's host holds the connection now
+            if appHost != nil { stopAppHost() }
+            allowedViewer = nil
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["keep-open"])
             if let id = read.deskId { deskId = id }
             if let registered = read.registration { registration = registered }
             if case .failed = phase {} else if target != nil { phase = .sharing }
@@ -165,26 +276,48 @@ final class AppModel: ObservableObject {
             if read.question == nil { question = nil }
         } else {
             if phase == .sharing { phase = target == nil ? .needAddress : .ready }
-            question = nil
+            if pending == nil { question = nil }
+            startAppHost()
         }
     }
 
     func answer(_ allow: Bool) {
         guard let asked = question else { return }
+        question = nil
+        if let open = pending, open.question.session == asked.session {
+            // the app's own host asked: allowed means the screen must be shared now, and the broadcast's host accepts this viewer again
+            pending = nil
+            if allow {
+                bridge?.approval = HostApproval(viewer: asked.viewer)
+                allowedViewer = asked.viewer
+            }
+            open.answer.resume(returning: allow)
+            return
+        }
         bridge?.answer = HostAnswer(session: asked.session, allow: allow)
         Bridge.post(.answer)
-        question = nil
     }
 
-    func endSession() { Bridge.post(.endSession) }
+    func endSession() {
+        bridge?.approval = nil
+        allowedViewer = nil
+        if let appHost { Task { await appHost.endSession() } }
+        Bridge.post(.endSession)
+    }
 
-    func stopSharing() { Bridge.post(.stop) }
+    func stopSharing() {
+        bridge?.approval = nil
+        Bridge.post(.stop)
+    }
 
     /// A new password (only before the sharing; during it the extension has the one it started with).
     func newPassword() {
         guard !isSharing else { return }
         password = DeskHandshake.newPassword()
         writeConfig()
+        // the app's host checks the new one
+        stopAppHost()
+        startAppHost()
     }
 
     func askForNotifications() {

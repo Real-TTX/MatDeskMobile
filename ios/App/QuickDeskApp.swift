@@ -6,6 +6,7 @@ import UserNotifications
 struct QuickDeskApp: App {
     @StateObject private var model = AppModel()
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -13,6 +14,10 @@ struct QuickDeskApp: App {
                 .environmentObject(model)
                 .onOpenURL { url in model.open(url) }
                 .onAppear { model.askForNotifications() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // only .background stops the app's host (.inactive is also the system's broadcast sheet over the app)
+            if phase == .active { model.scene(active: true) } else if phase == .background { model.scene(active: false) }
         }
     }
 }

@@ -22,7 +22,9 @@ Name **QuickDesk** ("QuickDesk iOS" only under the about lines), product MatDesk
   Port rule: a change of the wire is made in Matgate first; keep names and behaviour of the C# originals.
 - `App/`: `AppModel` (target from the link / master / typed address, registration, config for the extension, status, question, answer), `RootView` (ID, password,
   "Bildschirm freigeben" = `RPSystemBroadcastPickerView`, red bar, the FIXED question with default "Ablehnen", design, server line).
-- `Broadcast/SampleHandler.swift`: the extension IS the host while the broadcast runs (the app is suspended in the background). Questions go to the app (status.json +
+- `Broadcast/SampleHandler.swift`: the extension is the host while the broadcast runs (the app is suspended in the background); before that the APP's host
+  (`QuickDeskHost` role `.app`, no picture) holds the connection while QuickDesk is open, and a session allowed there becomes `approval.json` for the extension
+  (docs/CONCEPT.md › 2). Questions go to the app (status.json +
   Darwin knock + a notification); no answer within `DeskHandshake.answerTime` = no. ≤ 50 MB: no MatKit, no SwiftUI there.
 
 ## Rules

@@ -4,7 +4,8 @@ import UserNotifications
 
 /// The broadcast extension: while the person shares the screen ("Bildschirmaufnahme" › QuickDesk), it is the desk host. It reads what the app prepared (Bridge.config),
 /// connects, and asks every question through the app - the extension has no window: the app shows the question (when it is in front, at once; else a notification
-/// brings it there). Without an answer within the time it is no. The picture leaves the phone only for an accepted session.
+/// brings it there). Without an answer within the time it is no - unless the person allowed this viewer in the app just before sharing (Bridge.approval). The picture
+/// leaves the phone only for an accepted session. Its attach takes the connection over from the app's host.
 final class SampleHandler: RPBroadcastSampleHandler {
     private var host: QuickDeskHost?
     private var running: Task<Void, Never>?
@@ -19,7 +20,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
         }
         bridge.answer = nil
         let answers = self.answers
-        let host = QuickDeskHost(config: config) { question in
+        let host = QuickDeskHost(config: config, role: .broadcast) { question in
+            // allowed in the app a moment ago (before the screen was shared): the same viewer connecting again is not asked twice
+            if Bridge()?.approval?.approves(question) == true { return true }
             SampleHandler.notify(question)
             return await answers.wait(for: question.session, timeout: DeskHandshake.answerTime)
         }

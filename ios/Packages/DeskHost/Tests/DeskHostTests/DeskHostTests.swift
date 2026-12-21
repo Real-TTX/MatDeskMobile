@@ -298,6 +298,27 @@ final class ScreenStreamTests: XCTestCase {
         XCTAssertEqual(bridge.answer, HostAnswer(session: "session-1", allow: false))
         try? FileManager.default.removeItem(at: folder)
     }
+
+    func testAnApprovalInTheAppCoversTheSameViewerForFiveMinutes() {
+        let now = Date()
+        let approval = HostApproval(viewer: "Anna (Support)", until: now.addingTimeInterval(HostApproval.lasts))
+        let asked = DeskQuestion(session: "s2", viewer: "Anna (Support)", server: "desk", invited: false, askedAt: now)
+        XCTAssertTrue(approval.approves(asked, now: now.addingTimeInterval(60)))
+        XCTAssertFalse(approval.approves(asked, now: now.addingTimeInterval(HostApproval.lasts + 1)), "five minutes, then the question again")
+        var other = asked
+        other.viewer = "Somebody else"
+        XCTAssertFalse(approval.approves(other, now: now), "only the viewer the person allowed")
+    }
+
+    func testTheAppsHostStopsOnceTheBroadcastsHostIsThere() async {
+        let config = HostConfig(target: QuickDeskTarget(server: URL(string: "https://desk.example.invalid")!), deviceName: "iPhone", device: "phone", version: "0",
+                                password: "Ab3xYz", pcKey: nil, registration: nil, screen: PixelSize(width: 1, height: 1))
+        let host = QuickDeskHost(config: config, role: .app) { _ in false }
+        host.mayConnect = { false }
+        await host.run()
+        XCTAssertEqual(host.status.phase, .stopped, "no registration, no socket while the extension holds the connection")
+        XCTAssertNil(host.status.deskId)
+    }
 }
 
 final class TestClock: @unchecked Sendable {

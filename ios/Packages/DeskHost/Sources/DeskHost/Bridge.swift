@@ -61,6 +61,24 @@ public struct HostStatus: Codable, Equatable, Sendable {
     public var isAlive: Bool { phase != .stopped && Date().timeIntervalSince(heartbeat) < HostStatus.heartbeatEvery * 4 }
 }
 
+/// The person allowed a session in the app, before the screen was shared (docs/CONCEPT.md › 2): the broadcast's host accepts this viewer's next connection without
+/// asking again, until `until` (the password is still checked). Gone when the person ends the session or stops sharing.
+public struct HostApproval: Codable, Equatable, Sendable {
+    public var viewer: String
+    public var until: Date
+
+    public static let lasts: TimeInterval = 5 * 60
+
+    public init(viewer: String, until: Date = Date().addingTimeInterval(HostApproval.lasts)) {
+        self.viewer = viewer
+        self.until = until
+    }
+
+    public func approves(_ question: DeskQuestion, now: Date = Date()) -> Bool {
+        now < until && question.viewer == viewer
+    }
+}
+
 /// The person's answer to a question (the app writes it, the extension reads it).
 public struct HostAnswer: Codable, Equatable, Sendable {
     public var session: String
@@ -112,6 +130,11 @@ public final class Bridge: @unchecked Sendable {
     public var answer: HostAnswer? {
         get { read("answer.json") }
         set { write(newValue, "answer.json") }
+    }
+
+    public var approval: HostApproval? {
+        get { read("approval.json") }
+        set { write(newValue, "approval.json") }
     }
 
     private func read<Value: Decodable>(_ name: String) -> Value? {

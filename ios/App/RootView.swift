@@ -183,12 +183,30 @@ struct ShareCard: View {
                     Label("Stop sharing", systemImage: "stop.circle.fill").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-            } else {
-                Text("Tap “Share screen” and then “Start Broadcast”. Then tell your support your ID and password. Before your support sees anything, QuickDesk asks you.")
+            } else if let allowed = model.allowedViewer {
+                // allowed in the app: now the screen (the broadcast's host accepts the supporter's next connection without asking again)
+                Label("You allowed \(allowed) to view your screen.", systemImage: "checkmark.circle.fill")
+                    .font(.headline)
+                Text("Now tap “Share screen” and then “Start Broadcast”. Your support then connects again and sees your screen.")
                     .font(.callout)
                 BroadcastButton()
                     .frame(height: 52)
-                Text("While sharing, iOS shows a red symbol at the top. Notifications can show up on the picture – QuickDesk asks before anyone watches.")
+                Button("Do not share") { model.endSession() }
+                    .font(.footnote)
+            } else {
+                Label(statusLine, systemImage: model.isOnline ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
+                    .font(.headline)
+                    .foregroundStyle(model.isOnline ? Color.primary : Color.secondary)
+                if model.isOnline {
+                    Text("Keep QuickDesk open. Before your support sees anything, QuickDesk asks you here – then you share your screen.")
+                        .font(.callout)
+                } else if model.wasAway {
+                    Text("QuickDesk has to stay open until you share your screen.")
+                        .font(.callout).foregroundStyle(.red)
+                }
+                BroadcastButton()
+                    .frame(height: 52)
+                Text("You can also share right away: then your support sees the screen as soon as you allow it. While sharing, iOS shows a red symbol at the top. Notifications can show up on the picture – QuickDesk asks before anyone watches.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -196,7 +214,7 @@ struct ShareCard: View {
 
     private var statusLine: String {
         if let viewer = model.viewer { return String(localized: "\(viewer) is viewing your screen") }
-        switch model.status?.phase {
+        switch model.isSharing ? model.status?.phase : model.appStatus?.phase {
         case .online: return String(localized: "Ready. Tell your support your ID and password.")
         case .reconnecting: return String(localized: "The connection broke – QuickDesk reconnects.")
         default: return String(localized: "Connecting to the server …")
