@@ -47,11 +47,19 @@ NSPrivacyAccessedAPICategoryActiveKeyboards activeInputModes'
 manifests=$(find . \( -name build -o -name .build -o -name '*.xcodeproj' \) -prune -o -name PrivacyInfo.xcprivacy -print)
 [ -n "$manifests" ] || { echo "there is no PrivacyInfo.xcprivacy" >&2; failed=1; }
 extensions=$(echo "$manifests" | sed 's#/PrivacyInfo.xcprivacy$##' | grep -vE '^\./(Resources|App)$')
+# the files the app's own manifest answers for. A function: the bash of macOS (3.2) does not read a case inside $(…)
+own() {
+  sources . "$@" | while IFS= read -r file; do
+    skip=
+    for extension in $extensions; do case "$file" in "$extension"/*) skip=1 ;; esac; done
+    [ -n "$skip" ] || echo "$file"
+  done
+}
 while IFS= read -r manifest; do
   [ -n "$manifest" ] || continue
   folder=$(dirname "$manifest")
   case "$folder" in
-    ./Resources|./App) files=$(sources . "$@" | while IFS= read -r f; do skip=; for e in $extensions; do case "$f" in "$e"/*) skip=1 ;; esac; done; [ -n "$skip" ] || echo "$f"; done) ;;
+    ./Resources|./App) files=$(own "$@") ;;
     *) files=$(sources "$folder") ;;
   esac
   [ -n "$files" ] || continue
