@@ -74,16 +74,69 @@ public struct QuickDeskTarget: Equatable, Sendable, Codable {
             link: link)
     }
 
+    /// A link of the server for a browser, as people copy it from a chat or a mail: the page of a permanent link (`<server>/q/<ten characters>`) or a download for the PC
+    /// (`<server>/desk/quick/<code>/<system>`, Matgate `QuickDeskFiles`). The code in it is the one QuickDesk needs. Nil for every other address.
+    public static func web(_ text: String) -> QuickDeskTarget? {
+        guard let page = server(typed: text) else { return nil }
+        let path = page.path.split(separator: "/").map(String.init), count = path.count
+        var found = QuickDeskTarget(server: page)
+        // what is in front of the link belongs to the server: it can live below a path
+        let own: ArraySlice<String>
+        if count >= 2, path[count - 2] == "q", let link = cleanLink(path[count - 1]) {
+            found.link = link
+            own = path[..<(count - 2)]
+        } else if count >= 4, path[count - 4] == "desk", path[count - 3] == "quick", let invite = cleanInvite(path[count - 2]) {
+            // an invitation has four characters, a permanent link ten
+            found.link = cleanLink(invite)
+            found.invite = found.link == nil ? invite : nil
+            own = path[..<(count - 4)]
+        } else {
+            return nil
+        }
+        var address = URLComponents(url: page, resolvingAgainstBaseURL: false)
+        address?.path = own.map { "/" + $0 }.joined()
+        guard let server = address?.url else { return nil }
+        found.server = server
+        return found
+    }
+
+    /// The link of the support in what a person pasted: alone, or somewhere in the message it came with - many chats only copy a message as a whole. Nil when there is none;
+    /// an address alone is none (`server(typed:)`).
+    public static func pasted(_ text: String) -> QuickDeskTarget? {
+        ([text] + pieces(text)).lazy.compactMap { parse($0) ?? web($0) }.first
+    }
+
+    /// Whether a link of the support is in it that was cut off, for QuickDesk or for a browser. Asked when `pasted` finds none: it is no address, nobody answers there.
+    public static func isCut(_ text: String) -> Bool {
+        pieces(text).contains { piece in
+            if piece.range(of: scheme + ":/", options: .caseInsensitive) != nil { return true }
+            let path = server(typed: piece)?.path.split(separator: "/") ?? []
+            return path.count >= 2 && ["q", "quick"].contains(path[path.count - 2])
+        }
+    }
+
+    /// The words of a message as a link can be one of them: from "quickdesk://" or "https://" on, without the marks around it - "(…)", "<…>", the full stop behind it.
+    private static func pieces(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isWhitespace).map { word in
+            let start = [scheme + "://", "https://", "http://"].lazy.compactMap { word.range(of: $0, options: .caseInsensitive)?.lowerBound }.first
+            let link = word[(start ?? word.startIndex)...].drop { !$0.isLetter && !$0.isNumber }
+            let end = link.lastIndex { $0.isLetter || $0.isNumber || "-_/".contains($0) }
+            return end.map { String(link[...$0]) } ?? ""
+        }
+    }
+
     /// What a person typed as the address of their support ("support.firma.de", "https://…"); nil when it is no address.
     public static func server(typed: String) -> URL? {
         var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains(" ") else { return nil }
         if !text.lowercased().hasPrefix("http://") && !text.lowercased().hasPrefix("https://") { text = "https://" + text }
+        // it is an address all the same: only https counts (isAllowed), so it is asked that way
+        if text.lowercased().hasPrefix("http://"), let plain = URL(string: text), !isAllowed(plain) { text = "https://" + text.dropFirst("http://".count) }
         guard let url = URL(string: text), isAllowed(url), let host = url.host, host.contains(".") || host == "localhost" || url.port != nil else { return nil }
         return URL(string: address(url))
     }
 
-    /// https, or http on this device or a private LAN address (tests against a desk server on the PC), without a user in the address.
+    /// https, or http on this device itself (the tests), without a user in the address.
     public static func isAllowed(_ server: URL) -> Bool {
         guard let host = server.host, !host.isEmpty, server.user == nil, server.password == nil else { return false }
         switch server.scheme?.lowercased() {

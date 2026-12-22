@@ -29,11 +29,14 @@ public final class ScreenStream: @unchecked Sendable {
     public private(set) var maxWidth: Int
     private var sent: Int64 = 0
     private var acked: Int64 = 0
+    /// Since when the viewer is waited for: its last answer, or the first picture after everything was answered.
     private var lastAnswer: Date
     private var lastPicture: Date = .distantPast
     private var wantsKey = true
+    /// Pictures in a row that could not be made (`failed`).
+    private var failures = 0
     private var announced: (screen: PixelSize, video: PixelSize, picture: String)?
-    public private(set) var closed = false
+    private var isClosed = false
 
     /// The picture "tiles" only where the encoder of the host cannot make H.264 is not this host's case: H.264 is always there; tiles are made when the viewer asks.
     public init(open frame: AgentFrame, clock: @escaping @Sendable () -> Date = { Date() }) {
@@ -45,12 +48,19 @@ public final class ScreenStream: @unchecked Sendable {
         lastAnswer = clock()
     }
 
-    /// The answer to screen.open (forwarded as screen.ready): one monitor, the phone's screen; no input, no sound, no files.
+    /// What the viewer wants to see by now, in the words of screen.open: a stream that is opened with it begins as this one is.
+    var wish: [String: Any] { ["picture": picture, "quality": quality, "maxWidth": maxWidth] }
+
+    /// The answer to screen.open (forwarded as screen.ready): one monitor, the phone's screen; no sound, no files. That nobody can operate this device is not said here but
+    /// with "viewonly" in the hello. The viewer's page (Matgate AgentScreenPage.cs) takes the fields for something else:
+    /// - `input` "blocked" is a Mac that swallows mouse and keys. The page lays a note about that over the picture, in MatDesk's viewer one without words or a button.
+    /// - `microphone` and `gamepad` "off" are a setting of the agent. The page shows a button for the microphone and sends the supporter looking for that setting; without
+    ///   the two fields it offers neither.
     public func ready(screen: PixelSize, name: String) -> [String: Any] {
         [
             "session": session, "monitor": 0, "width": screen.width, "height": screen.height,
             "monitors": [ScreenStream.monitor(screen, name: name)],
-            "microphone": "off", "gamepad": "off", "input": "blocked", "audio": false, "clipFiles": false, "clipImage": false,
+            "input": "ok", "audio": false, "clipFiles": false, "clipImage": false,
         ]
     }
 
@@ -96,14 +106,15 @@ public final class ScreenStream: @unchecked Sendable {
     }
 
     /// Whether a picture may go now: the session is open, the rate allows it, and fewer than three wait for an answer (after three seconds without one, it starts
-    /// again with a key picture). `key` says the picture must be a key picture.
+    /// again with a key picture). `key` says the picture must be a key picture. Both times count in either direction: somebody who watches may well have the person set
+    /// the clock back, and the picture then stood still until the clock had caught up.
     public func mayTake() -> (take: Bool, key: Bool) {
         lock.withLock {
-            guard !closed else { return (false, false) }
+            guard !isClosed else { return (false, false) }
             let now = clock()
-            if now.timeIntervalSince(lastPicture) < 1 / framesPerSecond - 0.002 { return (false, false) }
+            if abs(now.timeIntervalSince(lastPicture)) < 1 / framesPerSecond - 0.002 { return (false, false) }
             if sent - acked >= Int64(ScreenStream.unanswered) {
-                guard now.timeIntervalSince(lastAnswer) >= ScreenStream.ackPatience else { return (false, false) }
+                guard abs(now.timeIntervalSince(lastAnswer)) >= ScreenStream.ackPatience else { return (false, false) }
                 acked = sent
                 lastAnswer = now
                 wantsKey = true
@@ -114,7 +125,7 @@ public final class ScreenStream: @unchecked Sendable {
     }
 
     /// A key picture is still owed to the viewer (the stream is new, the viewer asked, or a picture was lost).
-    public var owesKey: Bool { lock.withLock { !closed && wantsKey } }
+    public var owesKey: Bool { lock.withLock { !isClosed && wantsKey } }
 
     /// The frames before a picture of this size: screen.monitor when the size or the kind of picture is new (the viewer makes its decoder anew; a key picture must follow).
     public func announce(screen: PixelSize, video: PixelSize, name: String) -> AgentFrame? {
@@ -135,29 +146,58 @@ public final class ScreenStream: @unchecked Sendable {
     /// A video picture: Annex B, one access unit; `key` when it holds an IDR (with SPS and PPS before it).
     public func video(_ annexB: Data, key: Bool, size: PixelSize) -> AgentFrame {
         lock.withLock {
-            sent += 1
-            if key { wantsKey = false }
-            return .event("screen.video", ["session": session, "seq": sent, "key": key, "width": size.width, "height": size.height], payload: annexB)
+            let number = nextLocked(key: key)
+            return .event("screen.video", ["session": session, "seq": number, "key": key, "width": size.width, "height": size.height], payload: annexB)
         }
     }
 
     /// The tiles of one picture, all with the same number (the viewer answers the highest it showed).
     public func tiles(_ tiles: [(x: Int, y: Int, width: Int, height: Int, packed: Data)], key: Bool, size: PixelSize) -> [AgentFrame] {
         lock.withLock {
-            sent += 1
-            if key { wantsKey = false }
+            let number = nextLocked(key: key)
             return tiles.map { tile in
                 .event(ScreenTiles.op, [
-                    "session": session, "seq": sent, "key": key, "format": ScreenTiles.format,
+                    "session": session, "seq": number, "key": key, "format": ScreenTiles.format,
                     "x": tile.x, "y": tile.y, "width": tile.width, "height": tile.height, "screenWidth": size.width, "screenHeight": size.height,
                 ], payload: tile.packed)
             }
         }
     }
 
-    /// A picture that could not be made after all (the encoder dropped it): the number goes back, the next one is a key picture.
+    /// The number of a picture that goes out. The viewer's time to answer (ackPatience) begins with the first picture that waits for one: its last answer can be long ago
+    /// because the screen stood still, and the host would start again with a key picture although nothing is wrong.
+    private func nextLocked(key: Bool) -> Int64 {
+        if sent == acked { lastAnswer = clock() }
+        sent += 1
+        if key { wantsKey = false }
+        return sent
+    }
+
+    /// The encoder left a picture out: the next one is a key picture.
     public func dropped() {
         lock.withLock { wantsKey = true }
+    }
+
+    /// So many pictures in a row that could not be made, and the viewer hears why nothing moves.
+    public static let failuresUntilWord = 5
+
+    /// A picture could not be made (VideoToolbox failed): the next one is a key picture. The fifth in a row has a word for the viewer, those after it none.
+    public func failed() -> [AgentFrame] {
+        lock.withLock {
+            wantsKey = true
+            failures += 1
+            guard failures == ScreenStream.failuresUntilWord else { return [] }
+            // state and words of the original (ScreenPlugin.cs)
+            return [.event("screen.status", ["session": session, "state": "error", "message": "The screen could not be captured."])]
+        }
+    }
+
+    /// A picture was made: a word for the viewer when it had heard of a failure.
+    public func works() -> [AgentFrame] {
+        lock.withLock {
+            defer { failures = 0 }
+            return failures >= ScreenStream.failuresUntilWord ? [.event("screen.status", ["session": session, "state": "ok"])] : []
+        }
     }
 
     /// screen.ack, screen.key, screen.config of the viewer. Returns true when the picture has to be made anew (another kind or size).
@@ -180,7 +220,7 @@ public final class ScreenStream: @unchecked Sendable {
                 if renew { wantsKey = true }
                 return renew
             case "screen.close":
-                closed = true
+                isClosed = true
                 return false
             default:
                 return false
@@ -188,10 +228,15 @@ public final class ScreenStream: @unchecked Sendable {
         }
     }
 
-    /// The host ends the session itself (the person tapped "Beenden"): the viewer closes, the server then says screen.close and desk.bye.
-    public func ended(_ reason: String = "closed") -> AgentFrame {
-        lock.withLock { closed = true }
-        return .event("screen.ended", ["session": session, "reason": reason])
+    /// The viewer closed it, or the person ended the session: no picture goes out any more, not even one that is just being made.
+    public var closed: Bool { lock.withLock { isClosed } }
+
+    public func close() { lock.withLock { isClosed = true } }
+
+    /// The host's word that a session is over: the person tapped "Beenden", or the server brought one back that nobody allows (any more). The viewer closes, the server
+    /// then says screen.close and desk.bye.
+    public static func ended(session: String, reason: String = "closed") -> AgentFrame {
+        .event("screen.ended", ["session": session, "reason": reason])
     }
 }
 

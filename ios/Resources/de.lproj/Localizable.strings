@@ -1,50 +1,95 @@
 /* QuickDesk iOS – German. Keys are the English texts of the code (node scripts/check-strings.mjs lists what is missing). */
 
-"End the current sharing first, then open the link again." = "Beenden Sie zuerst die laufende Freigabe und öffnen Sie den Link dann noch einmal.";
-"Your support has switched QuickDesk off on this server." = "Ihr Support hat QuickDesk auf diesem Server ausgeschaltet.";
-"This server only takes QuickDesk with an invitation. Ask your support for a link." = "Dieser Server nimmt QuickDesk nur mit Einladung an. Bitten Sie Ihren Support um einen Link.";
-"The invitation is not valid (any more). Ask your support for a new link." = "Die Einladung gilt nicht (mehr). Bitten Sie Ihren Support um einen neuen Link.";
-"The server does not accept this program for your support." = "Der Server nimmt dieses Programm für Ihren Support nicht an.";
-"The server does not accept this program." = "Der Server nimmt dieses Programm nicht an.";
-"Connecting to the server …" = "Verbindung zum Server …";
-"Other address" = "Andere Adresse";
+/* The page */
+"Remote support for this device" = "Fernhilfe für dieses Gerät";
+"Connecting to the server …" = "Verbinde mit dem Server …";
+"Try again" = "Erneut versuchen";
 "%@ is viewing your screen" = "%@ sieht Ihren Bildschirm";
+"Someone" = "Jemand";
 "End" = "Beenden";
 "Ends the session. Your support no longer sees your screen." = "Beendet die Sitzung. Ihr Support sieht Ihren Bildschirm dann nicht mehr.";
-"Remote support for this device" = "Fernhilfe für dieses Gerät";
-"Open the link your support sent you – or enter the address of your support." = "Öffnen Sie den Link, den Ihr Support Ihnen geschickt hat – oder geben Sie die Adresse Ihres Supports ein.";
-"Address of your support" = "Adresse Ihres Supports";
-"That is not a valid address. Example: support.firma.de" = "Das ist keine gültige Adresse. Beispiel: support.firma.de";
-"Connect" = "Verbinden";
+
+/* Without a link: which server */
+"Open the link of your support, or paste it below. Without a link, use the MatDesk server." = "Öffnen Sie den Link Ihres Supports oder fügen Sie ihn unten ein. Ohne Link verwenden Sie den MatDesk-Server.";
 "Use the MatDesk server" = "MatDesk-Server verwenden";
-"Your support already sees you in their list – you don't need to read anything out, they'll get in touch." = "Ihr Support sieht Sie bereits in seiner Liste – Sie müssen nichts nennen, er meldet sich bei Ihnen.";
+"Link or address of your support" = "Link oder Adresse Ihres Supports";
+"Connect" = "Verbinden";
+"Cancel" = "Abbrechen";
+"Checking the address …" = "Prüfe die Adresse …";
+"That is neither a link nor an address. Example: support.example.com" = "Das ist weder ein Link noch eine Adresse. Beispiel: support.firma.de";
+"No QuickDesk server answers at this address. Check the address and your internet connection." = "Unter dieser Adresse antwortet kein Server für QuickDesk. Prüfen Sie die Adresse und Ihre Internetverbindung.";
+"No QuickDesk server answers at this address. Check the address, your Wi-Fi and whether QuickDesk may use the local network: Settings › Privacy & Security › Local Network." = "Unter dieser Adresse antwortet kein Server für QuickDesk. Prüfen Sie die Adresse, Ihr WLAN und ob QuickDesk das lokale Netzwerk benutzen darf: Einstellungen › Datenschutz & Sicherheit › Lokales Netzwerk.";
+"QuickDesk can’t connect to this server securely (https). Please tell your support." = "QuickDesk kann sich mit diesem Server nicht sicher verbinden (https). Sagen Sie das bitte Ihrem Support.";
+"This link is incomplete. Copy all of it, or ask your support for a new one." = "Dieser Link ist unvollständig. Kopieren Sie ihn ganz oder bitten Sie Ihren Support um einen neuen.";
+"End the current sharing first, then open the link again." = "Beenden Sie zuerst die laufende Freigabe und öffnen Sie den Link dann noch einmal.";
+"End the current sharing first, then connect again." = "Beenden Sie zuerst die laufende Freigabe und verbinden Sie sich dann neu.";
+
+/* The server turns this device away, or there is none */
+"No QuickDesk server answers at this address. Check your internet connection, or ask your support for a new link." = "Unter dieser Adresse antwortet kein Server für QuickDesk. Prüfen Sie Ihre Internetverbindung oder bitten Sie Ihren Support um einen neuen Link.";
+"No QuickDesk server answers at this address. Check your internet connection, or ask your support for help." = "Unter dieser Adresse antwortet kein Server für QuickDesk. Prüfen Sie Ihre Internetverbindung oder bitten Sie Ihren Support um Hilfe.";
+"QuickDesk is switched off on this server. Ask your support for another way." = "Auf diesem Server ist QuickDesk ausgeschaltet. Bitten Sie Ihren Support um eine andere Möglichkeit.";
+"This server only accepts QuickDesk with an invitation. Ask your support for an invitation link." = "Dieser Server lässt QuickDesk nur mit Einladung zu. Bitten Sie Ihren Support um einen Einladungslink.";
+"This link is unknown or no longer valid. Ask your support for a new one." = "Dieser Link ist unbekannt oder gilt nicht mehr. Bitten Sie Ihren Support um einen neuen.";
+"The operator of this server has blocked this access. Don’t share your screen with anyone before you have talked to your support." = "Der Betreiber dieses Servers hat diesen Zugang gesperrt. Geben Sie Ihren Bildschirm niemandem frei, bevor Sie mit Ihrem Support gesprochen haben.";
+"The server does not accept QuickDesk. Ask your support for help." = "Der Server lässt QuickDesk nicht zu. Bitten Sie Ihren Support um Hilfe.";
+
+/* ID, password and the connection. No line begins with a dash: it holds on to the word before it (\U00A0) */
+"Your support already sees you in their list. You don’t need to read anything out." = "Ihr Support sieht Sie bereits in seiner Liste. Sie müssen nichts vorlesen.";
 "YOUR ID" = "IHRE ID";
-"ID %@" = "ID %@";
+"Your ID" = "Ihre ID";
 "PASSWORD" = "KENNWORT";
+"Password" = "Kennwort";
 "New password" = "Neues Kennwort";
-"Your support can only view your screen – nobody can operate this device. Before anyone sees it, you are always asked here." = "Ihr Support kann Ihren Bildschirm nur ansehen – niemand kann dieses Gerät bedienen. Bevor jemand etwas sieht, werden Sie hier immer gefragt.";
-"While QuickDesk is in front, this device does not lock by itself. In other apps it can – iOS then ends the sharing. For the time being, set “Auto-Lock” to “Never” in Settings › Display & Brightness." = "Solange QuickDesk vorne ist, sperrt sich dieses Gerät nicht von selbst. In anderen Apps schon – dann beendet iOS die Freigabe. Stellen Sie dafür vorübergehend „Automatische Sperre“ auf „Nie“: Einstellungen › Anzeige & Helligkeit.";
-"Stop sharing" = "Freigabe beenden";
 "Ready. Tell your support your ID and password." = "Bereit. Nennen Sie Ihrem Support ID und Kennwort.";
-"The connection broke – QuickDesk reconnects." = "Die Verbindung ist abgebrochen – QuickDesk verbindet neu.";
+"Ready. Your support will get in touch with you." = "Bereit. Ihr Support meldet sich bei Ihnen.";
+"The connection was lost – QuickDesk is reconnecting." = "Die Verbindung ist abgebrochen\U00A0– QuickDesk verbindet neu.";
+"The server can’t be reached. QuickDesk keeps trying – check your internet connection." = "Der Server ist nicht erreichbar. QuickDesk versucht es weiter\U00A0– prüfen Sie Ihre Internetverbindung.";
+"The server can’t be reached. Check your Wi-Fi and whether QuickDesk may use the local network: Settings › Privacy & Security › Local Network." = "Der Server ist nicht erreichbar. Prüfen Sie Ihr WLAN und ob QuickDesk das lokale Netzwerk benutzen darf: Einstellungen › Datenschutz & Sicherheit › Lokales Netzwerk.";
+"The server is busy right now. QuickDesk will try again shortly." = "Der Server ist gerade beschäftigt. QuickDesk versucht es gleich noch einmal.";
+"Keep QuickDesk open. Before your support sees anything, QuickDesk asks you here – then you share your screen." = "Lassen Sie QuickDesk geöffnet. Bevor Ihr Support etwas sieht, fragt QuickDesk Sie hier\U00A0– danach geben Sie den Bildschirm frei.";
+"QuickDesk has to stay open until you share your screen." = "QuickDesk muss geöffnet bleiben, bis Sie Ihren Bildschirm freigeben.";
+"Notifications are off. Stay in QuickDesk, otherwise you do not see when your support asks." = "Mitteilungen sind aus. Bleiben Sie in QuickDesk, sonst sehen Sie nicht, wenn Ihr Support fragt.";
+"Turn on notifications" = "Mitteilungen einschalten";
+
+/* Sharing the screen */
 "Share screen" = "Bildschirm freigeben";
+"While sharing, iOS shows a red symbol at the top. Tap it to stop. Notifications that arrive are visible in the picture." = "Während der Freigabe zeigt iOS oben ein rotes Symbol. Tippen Sie darauf, um sie zu beenden. Mitteilungen, die dabei ankommen, sind im Bild zu sehen.";
+"You allowed %@ to view your screen." = "Sie haben %@ erlaubt, Ihren Bildschirm anzusehen.";
+"You allowed your support to view your screen." = "Sie haben Ihrem Support erlaubt, Ihren Bildschirm anzusehen.";
+"Now tap “Share screen” and then “Start Broadcast”. Your support then sees your screen." = "Tippen Sie jetzt auf „Bildschirm freigeben“ und dann auf „Übertragung starten“. Danach sieht Ihr Support Ihren Bildschirm.";
+"Do not share" = "Doch nicht freigeben";
+"Sharing is on. Tell your support your ID and password." = "Die Freigabe läuft. Nennen Sie Ihrem Support ID und Kennwort.";
+"Sharing is on. Your support will get in touch with you." = "Die Freigabe läuft. Ihr Support meldet sich bei Ihnen.";
+"Nobody sees your screen right now. QuickDesk asks you before anyone does." = "Gerade sieht niemand Ihren Bildschirm. QuickDesk fragt Sie, bevor jemand zusieht.";
+"Nobody sees your screen right now. %@ will see it as soon as the connection is there." = "Gerade sieht niemand Ihren Bildschirm. %@ sieht ihn, sobald die Verbindung steht.";
+"Nobody sees your screen right now. Your support will see it as soon as the connection is there." = "Gerade sieht niemand Ihren Bildschirm. Ihr Support sieht ihn, sobald die Verbindung steht.";
+"Now open the app you need help with. To stop sharing from there, tap the red symbol at the top." = "Öffnen Sie jetzt die App, um die es geht. Von dort beenden Sie die Freigabe mit dem roten Symbol oben.";
+"If the screen locks, sharing ends. For the time being, set “Auto-Lock” to “Never” (Settings › Display & Brightness)." = "Sperrt sich der Bildschirm, endet die Freigabe. Stellen Sie „Automatische Sperre“ vorübergehend auf „Nie“ (Einstellungen › Anzeige & Helligkeit).";
+"Stop sharing" = "Freigabe beenden";
+"%@ is no longer connected." = "%@ ist nicht mehr verbunden.";
+"Sharing has ended. That also happens when the screen locks." = "Die Freigabe ist beendet. Das passiert auch, wenn sich der Bildschirm sperrt.";
+
+/* The question (fixed) */
+"%@ wants to view your screen. Tap here to answer." = "%@ möchte Ihren Bildschirm ansehen. Tippen Sie hier, um zu antworten.";
 "Allow someone to view your screen?" = "Darf jemand Ihren Bildschirm ansehen?";
-"%@ wants to view your screen – via %@. They cannot operate this device. Only allow this if you know this person and they asked you to. You can end the session at any time with “End” in the red bar." = "%1$@ möchte Ihren Bildschirm ansehen – über %2$@. Bedienen kann er dieses Gerät nicht. Erlauben Sie das nur, wenn Sie diese Person kennen und sie Sie darum gebeten hat. Sie können die Sitzung jederzeit mit „Beenden“ in der roten Leiste beenden.";
+"%@ wants to view your screen – via %@. They cannot operate this device. Only allow this if you know this person and they asked you to. You can end the session at any time with “End” in the red bar." = "%1$@ möchte Ihren Bildschirm ansehen\U00A0– über %2$@. Bedienen kann er dieses Gerät nicht. Erlauben Sie das nur, wenn Sie diese Person kennen und sie Sie darum gebeten hat. Sie können die Sitzung jederzeit mit „Beenden“ in der roten Leiste beenden.";
 "The server calls itself “%@”." = "Der Server nennt sich „%@“.";
 "Note from your support" = "Hinweis Ihres Supports";
 "Decline" = "Ablehnen";
 "Allow" = "Zulassen";
+
+/* The support, the server and QuickDesk itself */
 "Call" = "Anrufen";
 "E-mail" = "E-Mail";
 "Website" = "Website";
-"YOUR SUPPORT" = "IHR SUPPORT";
+"CONNECTED TO" = "VERBUNDEN MIT";
+"NOT CONNECTED TO" = "NICHT VERBUNDEN MIT";
+"SERVER" = "SERVER";
 "calls itself “%@”" = "nennt sich „%@“";
+"Other address" = "Andere Adresse";
 "Provided with MatDesk" = "Bereitgestellt mit MatDesk";
-"for iPhone and iPad" = "für iPhone und iPad";
-"You allowed %@ to view your screen." = "Sie haben %@ erlaubt, Ihren Bildschirm anzusehen.";
-"Now tap “Share screen” and then “Start Broadcast”. Your support then sees your screen." = "Tippen Sie jetzt auf „Bildschirm freigeben“ und dann auf „Übertragung starten“. Danach sieht Ihr Support Ihren Bildschirm.";
-"Do not share" = "Doch nicht freigeben";
-"Keep QuickDesk open. Before your support sees anything, QuickDesk asks you here – then you share your screen." = "Lassen Sie QuickDesk geöffnet. Bevor Ihr Support etwas sieht, fragt QuickDesk Sie hier – danach geben Sie den Bildschirm frei.";
-"%@ wants to view your screen. Tap here to answer." = "%@ möchte Ihren Bildschirm ansehen. Tippen Sie hier, um zu antworten.";
-"QuickDesk has to stay open until you share your screen." = "QuickDesk muss geöffnet bleiben, bis Sie Ihren Bildschirm freigeben.";
-"You can also share right away: then your support sees the screen as soon as you allow it. While sharing, iOS shows a red symbol at the top. Notifications can show up on the picture – QuickDesk asks before anyone watches." = "Sie können auch gleich freigeben: Dann sieht Ihr Support den Bildschirm, sobald Sie es erlauben. Während der Freigabe zeigt iOS oben ein rotes Symbol. Mitteilungen können im Bild erscheinen – QuickDesk fragt, bevor jemand zusieht.";
+"No advertising, no tracking, no analytics. Only those you allow see your screen. The picture goes through the server QuickDesk is connected to." = "Keine Werbung, kein Tracking, keine Analyse. Ihren Bildschirm sieht nur, wem Sie es erlauben. Das Bild läuft über den Server, mit dem QuickDesk verbunden ist.";
+"Privacy policy" = "Datenschutzerklärung";
+"Help and support" = "Hilfe und Support";
+"Imprint" = "Impressum";
+"QuickDesk speaks German and English. The language is changed in the settings of iOS." = "QuickDesk spricht Deutsch und Englisch. Die Sprache ändern Sie in den Einstellungen von iOS.";

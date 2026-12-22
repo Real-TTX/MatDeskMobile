@@ -79,6 +79,7 @@ build_keychain() {
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pw" "$kc" >/dev/null 2>&1 || true
 }
 
+bash scripts/check-release.sh QUICKDESK_
 xcodegen generate --quiet
 rm -rf build/$app.xcarchive build/export
 mkdir -p build
@@ -122,7 +123,9 @@ for bundle in "${bundles[@]}"; do
 done
 for binary in "$main/$app" "${bundles[@]:1}"; do
   [ -d "$binary" ] && binary="$binary/$(basename "$binary" .appex)"
-  if strings "$binary" | grep -qE "$hooks"; then
+  # into a file: grep -q ends at the first find, strings dies of the closed pipe, and pipefail makes the find a "nothing found"
+  strings -a "$binary" > build/strings.txt
+  if grep -qE "$hooks" build/strings.txt; then
     echo "the Release binary $(basename "$binary") reads the test variables of $app: a DEBUG hook outside #if DEBUG" >&2; exit 1
   fi
 done

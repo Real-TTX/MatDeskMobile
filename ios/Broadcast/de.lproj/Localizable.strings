@@ -1,0 +1,8 @@
+/* QuickDesk's broadcast extension – German. Keys are the English texts of the code (node scripts/check-strings.mjs lists what is missing). */
+
+"Open QuickDesk first and start sharing there." = "Öffnen Sie zuerst QuickDesk und starten Sie die Freigabe dort.";
+"Sharing has ended." = "Die Freigabe ist beendet.";
+"The server has refused the connection. Open QuickDesk to see why." = "Der Server hat die Verbindung abgelehnt. Öffnen Sie QuickDesk, dort steht der Grund.";
+"%@ wants to view your screen. Tap here to answer." = "%@ möchte Ihren Bildschirm ansehen. Tippen Sie hier, um zu antworten.";
+"%@ is now viewing your screen." = "%@ sieht jetzt Ihren Bildschirm.";
+"Someone" = "Jemand";

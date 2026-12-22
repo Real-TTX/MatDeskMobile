@@ -3,7 +3,9 @@
 # MATKIT_LOCAL=1 builds with the checkout ../../MatKit (the folder beside this repository) instead of MatKit's tag (project.yml).
 #   scripts/build.sh package     swift test of the desk host (Packages/DeskHost, on macOS)
 #   scripts/build.sh build       the app and its broadcast extension for the simulator
-#   scripts/build.sh test        the unit tests of the app in the simulator (TEST_ONLY=<Class>/<test>)
+#   scripts/build.sh test        the unit tests of the app in the simulator (TEST_ONLY="<Class>[/<test>] …": only these)
+#   scripts/build.sh screenshots the screenshot tour through made-up states (QUICKDESK_DEMO, no server); PNGs in build/screenshots (SCREENSHOT_ONLY="<test> …" runs
+#                                only these tests of ScreenshotTests, SCREENSHOT_CLASS=IPadScreenshotTests with SIM_UDID=<an iPad> the ones of the iPad)
 #   scripts/build.sh archive     the app as it ships, unsigned (Release, generic iOS device) - proves the extension builds for a device
 #   scripts/build.sh testflight  signed and uploaded to TestFlight (scripts/testflight.sh, docs/RELEASE.md)
 # SIM_UDID picks a simulator; else the newest iPhone Pro Max, shut down again when this run booted it (SIM_KEEP=1 keeps it).
@@ -43,12 +45,19 @@ shut_down_after() {
 }
 
 pretty() {
-  if command -v xcbeautify >/dev/null; then xcbeautify --quiet; else grep -E 'error:|warning: .*\.swift|\*\* .* \*\*|Test Case .* (passed|failed)|Executed [0-9]+ test' || true; fi
+  if command -v xcbeautify >/dev/null; then xcbeautify --quiet; else grep -E 'error:|\.swift:[0-9]+:[0-9]+: warning: |\*\* .* \*\*|Test Case .* (passed|failed)|Executed [0-9]+ test' || true; fi
 }
 
 xcode() {
   set -o pipefail
-  xcodebuild -project $app.xcodeproj -derivedDataPath build/dd "$@" 2>&1 | tee build/xcodebuild.log | pretty
+  local status=0
+  xcodebuild -project $app.xcodeproj -derivedDataPath build/dd "$@" 2>&1 | tee build/xcodebuild.log | pretty || status=$?
+  # no error and no failed test in it: a simulator that did not start, a package that could not be loaded … – the end of the log says it
+  if [ $status != 0 ] && ! grep -qE 'error:|Test Case .* failed' build/xcodebuild.log; then
+    echo "-- the end of build/xcodebuild.log:"
+    tail -n 40 build/xcodebuild.log | cut -c1-400
+  fi
+  return $status
 }
 
 # On the second disk a simulator process that opens the object files makes macOS ask on the screen (nobody answers over SSH): no debug symbols there
@@ -75,17 +84,45 @@ case "${1:-test}" in
     xcodegen generate --quiet
     udid=$(simulator)
     shut_down_after "$udid"
-    xcode -scheme "$app" -destination "id=$udid" ${TEST_ONLY:+-only-testing:${app}Tests/$TEST_ONLY} -collect-test-diagnostics never ${quiet_symbols[@]+"${quiet_symbols[@]}"} test
+    only=""
+    for one in ${TEST_ONLY:-}; do
+      only="$only -only-testing:${app}Tests/$one"
+    done
+    xcode -scheme "$app" -destination "id=$udid" $only -collect-test-diagnostics never ${quiet_symbols[@]+"${quiet_symbols[@]}"} test
+    ;;
+  screenshots)
+    xcodegen generate --quiet
+    udid=$(simulator)
+    shut_down_after "$udid"
+    rm -rf build/screenshots build/screenshots.xcresult
+    mkdir -p build/screenshots
+    # SCREENSHOT_* goes to the tests (TEST_RUNNER_)
+    for name in $(compgen -v | grep -E '^SCREENSHOT_'); do
+      export "TEST_RUNNER_$name=${!name}"
+    done
+    only=""
+    for one in ${SCREENSHOT_ONLY:-}; do
+      case "$one" in
+        -*) only="$only $one" ;;
+        *) only="$only -only-testing:${app}UITests/${SCREENSHOT_CLASS:-ScreenshotTests}/$one" ;;
+      esac
+    done
+    if [ -z "$only" ] && [ -n "${SCREENSHOT_CLASS:-}" ]; then
+      only="-only-testing:${app}UITests/$SCREENSHOT_CLASS"
+    fi
+    # the runner in the simulator writes the pictures: onto the second disk it may not (macOS asks on the screen), so they take the way over /tmp
+    shots=$(mktemp -d /tmp/quickdesk-shots.XXXXXX)
+    ok=0
+    TEST_RUNNER_SCREENSHOT_DIR="$shots" \
+    TEST_RUNNER_SCREENSHOT_LANGUAGE="${SCREENSHOT_LANGUAGE:-de}" TEST_RUNNER_SCREENSHOT_LOCALE="${SCREENSHOT_LOCALE:-de_DE}" \
+      xcode -scheme "${app}Screenshots" -destination "id=$udid" -resultBundlePath build/screenshots.xcresult \
+        $only -collect-test-diagnostics never ${quiet_symbols[@]+"${quiet_symbols[@]}"} test || ok=$?
+    cp -R "$shots/." build/screenshots/ && rm -rf "$shots"
+    ls build/screenshots
+    exit $ok
     ;;
   archive)
-    xcodegen generate --quiet
-    rm -rf build/$app.xcarchive
-    xcode -scheme "$app" -destination "generic/platform=iOS" -archivePath build/$app.xcarchive \
-      CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
-    appdir="build/$app.xcarchive/Products/Applications/$app.app"
-    [ -d "$appdir/PlugIns/QuickDeskBroadcast.appex" ] || { echo "the broadcast extension is not in the app" >&2; exit 1; }
-    /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$appdir/PlugIns/QuickDeskBroadcast.appex/Info.plist"
-    du -sh "$appdir" "$appdir/PlugIns/QuickDeskBroadcast.appex"
+    bash scripts/testflight.sh archive
     ;;
   *)
     echo "unknown: $1" >&2

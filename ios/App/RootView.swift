@@ -5,15 +5,43 @@ import SwiftUI
 
 /// MatDesk's accent (#9333EA as a fill; text and symbols take AccentColor: #7E22CE light, #B57BFF dark).
 enum DeskColors {
-    static let fill = Color(hex: 0x9333EA)
+    static let matDesk: UInt32 = 0x9333EA
+    static let fill = Color(hex: matDesk)
     static let red = Color(red: 0.84, green: 0.11, blue: 0.11)
 
-    /// A design's accent for this mode, else MatDesk's.
-    static func accent(_ brand: DeskBrand?, dark: Bool) -> Color {
-        guard let hex = dark ? brand?.accent?.dark ?? brand?.accent?.light : brand?.accent?.light ?? brand?.accent?.dark,
-              let value = UInt32(hex.dropFirst(), radix: 16) else { return .accentColor }
-        return Color(hex: value)
+    /// The accent a design has for this mode (0xRRGGBB); nil without one.
+    static func hex(_ brand: DeskBrand?, dark: Bool) -> UInt32? {
+        let chosen = dark ? brand?.accent?.dark ?? brand?.accent?.light : brand?.accent?.light ?? brand?.accent?.dark
+        return chosen.flatMap { UInt32($0.dropFirst(), radix: 16) }
     }
+
+    /// A design's accent for this mode, else MatDesk's.
+    static func accent(_ brand: DeskBrand?, dark: Bool) -> Color { hex(brand, dark: dark).map { Color(hex: $0) } ?? .accentColor }
+
+    /// Whether text on this fill has to be black: the accent of a design can be a bright one (Matgate DeskBrandColours.OnAccent).
+    static func wantsBlack(on fill: UInt32) -> Bool {
+        func light(_ shift: UInt32) -> Double {
+            let part = Double(fill >> shift & 0xFF) / 255
+            return part <= 0.03928 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * light(16) + 0.7152 * light(8) + 0.0722 * light(0)
+        return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)
+    }
+}
+
+/// A finger needs 44 points, whatever the size of the text.
+private extension View {
+    /// The label of a button that is only text or a symbol.
+    func tapArea() -> some View { frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+    /// The label of a bordered button: its style adds the rest.
+    func tapAreaInBorder() -> some View { frame(minHeight: 30) }
+}
+
+/// VoiceOver says it by itself: whoever does not see the page learns of nothing that changes elsewhere on it. `important`: it is heard to the end, whatever comes next.
+@MainActor private func announce(_ text: String, important: Bool = false) {
+    var line = AttributedString(text)
+    line.accessibilitySpeechAnnouncementPriority = important ? .high : .default
+    AccessibilityNotification.Announcement(line).post()
 }
 
 struct RootView: View {
@@ -21,46 +49,72 @@ struct RootView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if let viewer = model.viewer {
-                    SessionBar(viewer: viewer) { model.endSession() }
-                }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        BrandHead(brand: model.brand, logo: model.logo)
-                        switch model.phase {
-                        case .needAddress:
-                            AddressForm()
-                        case .preparing:
-                            ProgressView("Connecting to the server …").frame(maxWidth: .infinity)
-                        case .ready, .sharing:
-                            ShareCard()
-                        case .failed(let word):
-                            Label(AppModel.explain(word), systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.red)
-                            Button("Other address") { model.changeServer() }
-                        }
-                        if let problem = model.problem {
-                            Text(problem).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if let brand = model.brand {
-                            BrandTexts(brand: brand)
-                        }
-                        ServerLine()
-                        AboutBlock()
-                    }
-                    .padding(20)
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                }
+        ScrollViewReader { reader in
+            page.onChange(of: model.problem) {
+                guard let problem = model.problem else { return }
+                announce(problem, important: true)
+                withAnimation { reader.scrollTo(RootView.top, anchor: .top) }
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .tint(DeskColors.accent(model.brand, dark: scheme == .dark))
         }
+        .onChange(of: model.refusal) { if let refusal = model.refusal { announce(refusal, important: true) } }
+        .tint(DeskColors.accent(model.brand, dark: scheme == .dark))
         .fullScreenCover(item: $model.question) { asked in
-            QuestionView(question: asked, brand: model.brand, server: model.target?.server.host ?? "") { allow in model.answer(allow) }
+            // the address the host that asks is connected to, not the one the app has by now
+            QuestionView(question: asked, brand: model.brand, server: asked.address ?? model.target?.server.host ?? "") { allow in model.answer(allow, to: asked) }
         }
+    }
+
+    private static let top = "top"
+
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                BrandHead(brand: model.brand, logo: model.logo).id(RootView.top)
+                // why a link did not count, or who is gone: at the top, below the card nobody saw it
+                if let problem = model.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout)
+                }
+                switch model.phase {
+                case .needAddress:
+                    AddressForm()
+                case .preparing:
+                    ProgressView("Connecting to the server …").frame(maxWidth: .infinity)
+                case .ready, .sharing:
+                    ShareCard()
+                case .failed:
+                    if let refusal = model.refusal { Label(refusal, systemImage: "exclamationmark.triangle.fill").foregroundStyle(MatTheme.errorText) }
+                    switch model.failedStep {
+                    case .stopSharing: StopSharingButton()
+                    case .tryAgain: Button { model.retry() } label: { Text("Try again").tapAreaInBorder() }.buttonStyle(.bordered)
+                    }
+                }
+                if let brand = model.brand {
+                    BrandTexts(brand: brand)
+                }
+                ServerLine()
+                AboutBlock()
+            }
+            .padding(20)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        // at the edge of the screen, whatever scrolls below it
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let viewer = model.viewer { SessionBar(viewer: viewer) { model.endSession() } } else { StatusBarCover() }
+        }
+    }
+}
+
+/// What scrolls goes behind the status bar, and QuickDesk has no navigation bar to hide it there: up to iOS 18 the text stood sharply behind the clock and the battery.
+/// Since iOS 26 the system blurs it.
+struct StatusBarCover: View {
+    var isNeeded = StatusBarCover.isNeeded
+
+    static var isNeeded: Bool { if #available(iOS 26, *) { false } else { true } }
+
+    var body: some View {
+        // in the colour of the page: while nothing scrolls there is nothing to see of it
+        if isNeeded { Color.clear.frame(height: 0).background(Color(.systemBackground), ignoresSafeAreaEdges: [.top, .horizontal]) }
     }
 }
 
@@ -68,24 +122,32 @@ struct RootView: View {
 struct SessionBar: View {
     let viewer: String
     let end: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "eye.fill")
-            Text("\(viewer) is viewing your screen")
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(2)
-            Spacer()
-            Button("End", action: end)
+        // upright and with a very large text the button has a row of its own: beside it every word would break
+        let isTall = type.isAccessibilitySize && height != .compact
+        let layout = isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            HStack(spacing: 10) {
+                Image(systemName: "eye.fill")
+                // the name can be long, and that somebody watches stands behind it: the bar grows, nothing is cut
+                Text("\(ViewerName.shown(viewer)) is viewing your screen")
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: end) { Text("End").tapAreaInBorder() }
                 .buttonStyle(.borderedProminent)
                 .tint(.white)
                 .foregroundStyle(DeskColors.red)
                 .accessibilityHint(Text("Ends the session. Your support no longer sees your screen."))
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .foregroundStyle(.white)
-        .background(DeskColors.red)
+        .background(DeskColors.red, ignoresSafeAreaEdges: [.top, .horizontal])
         .accessibilityElement(children: .combine)
     }
 }
@@ -93,9 +155,12 @@ struct SessionBar: View {
 struct BrandHead: View {
     let brand: DeskBrand?
     let logo: UIImage?
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        HStack(spacing: 14) {
+        // with a very large text the name needs the whole width: beside the logo it broke in the middle of the word
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+        layout {
             Group {
                 if let logo { Image(uiImage: logo).resizable() } else { Image("Logo").resizable() }
             }
@@ -115,119 +180,247 @@ struct BrandHead: View {
     }
 }
 
+/// Without a link: the MatDesk server, which is nearly always the right one, and below it the field for everybody else.
 struct AddressForm: View {
     @EnvironmentObject private var model: AppModel
-    @State private var address = ""
-    @State private var invalid = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Open the link your support sent you – or enter the address of your support.")
-                .foregroundStyle(.secondary)
-            TextField("Address of your support", text: $address)
-                .textContentType(.URL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(go)
-            if invalid {
-                Text("That is not a valid address. Example: support.firma.de").font(.footnote).foregroundStyle(.red)
-            }
-            HStack {
-                Button("Connect", action: go).buttonStyle(.borderedProminent)
-                Button("Use the MatDesk server") { model.useMaster() }.buttonStyle(.bordered)
-            }
-        }
-    }
-
-    private func go() { invalid = !model.use(typed: address) }
-}
-
-/// ID, password and the button that shares the screen.
-struct ShareCard: View {
-    @EnvironmentObject private var model: AppModel
+    @State private var text = ""
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let asked = model.target, asked.code != nil {
-                Text("Your support already sees you in their list – you don't need to read anything out, they'll get in touch.")
-                    .font(.callout)
+            Text("Open the link of your support, or paste it below. Without a link, use the MatDesk server.")
+                .foregroundStyle(.secondary)
+            Button { model.useMaster() } label: {
+                Text("Use the MatDesk server").font(.headline).frame(maxWidth: .infinity)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("YOUR ID").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(verbatim: model.deskId.map(DeskIdFormat.format) ?? "– – –")
-                    .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
-                    .textSelection(.enabled)
-                    .accessibilityLabel(Text("ID \(model.deskId ?? "")"))
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("PASSWORD").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                HStack {
-                    Text(verbatim: model.password)
-                        .font(.system(size: 28, weight: .semibold, design: .monospaced))
-                        .textSelection(.enabled)
-                    if !model.isSharing {
-                        Button { model.newPassword() } label: { Image(systemName: "arrow.clockwise") }
-                            .accessibilityLabel(Text("New password"))
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(DeskColors.fill)
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Link or address of your support", text: $text)
+                    .textContentType(.URL)
+                    .keyboardType(.URL)
+                    .submitLabel(.go)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isTyping)
+                    .onSubmit(connect)
+                    .onChange(of: text) { model.typesOn() }
+                    .accessibilityIdentifier("address")
+                    // the field is as high as its line of text: a finger that lands just beside it counts too. Behind the field, so taps on the text stay the field's own
+                    .frame(minHeight: 44)
+                    .background { Color.clear.contentShape(Rectangle()).onTapGesture { isTyping = true }.accessibilityHidden(true) }
+                if let line = model.typed.line {
+                    let isChecking = model.typed == .checking
+                    HStack(spacing: 8) {
+                        if isChecking { ProgressView() }
+                        Text(verbatim: line)
                     }
+                    .font(.footnote)
+                    .foregroundStyle(isChecking ? Color.secondary : MatTheme.errorText)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { buttons }
+                    VStack(alignment: .leading, spacing: 10) { buttons }
                 }
             }
-            Divider()
+        }
+        .onChange(of: model.typed) { if let line = model.typed.line { announce(line) } }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button(action: connect) { Text("Connect").tapAreaInBorder() }
+            .buttonStyle(.bordered)
+            .disabled(isEmpty || model.typed == .checking)
+        if model.previous != nil {
+            Button { model.returnToPrevious() } label: { Text("Cancel").tapAreaInBorder() }
+                .buttonStyle(.bordered)
+        }
+    }
+
+    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private func connect() {
+        guard !isEmpty else { return }
+        // the keyboard goes when something happens; after a typo the person goes on typing
+        isTyping = !model.use(typed: text)
+    }
+}
+
+/// ID, password and the button that shares the screen. Without an ID (the server has not answered yet) only what is wrong: a password alone helps nobody, and a screen that
+/// is shared then reaches no one.
+struct ShareCard: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .largeTitle) private var idSize = 40.0
+    @ScaledMetric(relativeTo: .title) private var passwordSize = 28.0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if model.isWaitingInList {
+                Text("Your support already sees you in their list. You don’t need to read anything out.")
+                    .font(.callout)
+            }
+            if let id = model.deskId {
+                access(id)
+                Divider()
+            }
             if model.isSharing {
                 Label(statusLine, systemImage: model.viewer == nil ? "dot.radiowaves.left.and.right" : "eye.fill")
                     .font(.headline)
-                Text("Your support can only view your screen – nobody can operate this device. Before anyone sees it, you are always asked here.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Text("While QuickDesk is in front, this device does not lock by itself. In other apps it can – iOS then ends the sharing. For the time being, set “Auto-Lock” to “Never” in Settings › Display & Brightness.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Button(role: .destructive) { model.stopSharing() } label: {
-                    Label("Stop sharing", systemImage: "stop.circle.fill").frame(maxWidth: .infinity)
+                Group {
+                    if model.viewer != nil {
+                        // the page the support is called for is another app: there iOS leaves the person only its red symbol
+                        Text("Now open the app you need help with. To stop sharing from there, tap the red symbol at the top.")
+                    } else if let expected = model.expected {
+                        // the connection broke, or the broadcast is just beginning: they come without another question, so the card does not promise one
+                        if let name = ViewerName.known(expected) {
+                            Text("Nobody sees your screen right now. \(name) will see it as soon as the connection is there.")
+                        } else {
+                            Text("Nobody sees your screen right now. Your support will see it as soon as the connection is there.")
+                        }
+                    } else {
+                        Text("Nobody sees your screen right now. QuickDesk asks you before anyone does.")
+                    }
                 }
-                .buttonStyle(.bordered)
+                .font(.callout)
+                if model.warnsOfMissedQuestions { NotificationsOff() }
+                Text("If the screen locks, sharing ends. For the time being, set “Auto-Lock” to “Never” (Settings › Display & Brightness).")
+                    .font(.footnote).foregroundStyle(.secondary)
+                StopSharingButton()
             } else if let allowed = model.allowedViewer {
-                // allowed in the app: now the screen (the broadcast's host accepts the supporter's next connection without asking again)
-                Label("You allowed \(allowed) to view your screen.", systemImage: "checkmark.circle.fill")
-                    .font(.headline)
-                Text("Now tap “Share screen” and then “Start Broadcast”. Your support then sees your screen.")
+                // allowed in the app: now the screen (the session goes on with the broadcast's host, without a second question)
+                Group {
+                    if let name = ViewerName.known(allowed) {
+                        Label("You allowed \(name) to view your screen.", systemImage: "checkmark.circle.fill")
+                    } else {
+                        Label("You allowed your support to view your screen.", systemImage: "checkmark.circle.fill")
+                    }
+                }
+                .font(.headline)
+                if !model.isOnline { Label(model.statusLine, systemImage: "antenna.radiowaves.left.and.right").font(.callout) }
+                Text(verbatim: nextStep)
                     .font(.callout)
-                BroadcastButton()
-                    .frame(height: 52)
-                Button("Do not share") { model.endSession() }
-                    .font(.footnote)
+                share
+                Button { model.endSession() } label: { Text("Do not share").font(.callout).tapArea() }
             } else {
                 Label(statusLine, systemImage: model.isOnline ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
                     .font(.headline)
-                    .foregroundStyle(model.isOnline ? Color.primary : Color.secondary)
+                    .foregroundStyle(model.isConnecting ? Color.secondary : Color.primary)
                 if model.isOnline {
                     Text("Keep QuickDesk open. Before your support sees anything, QuickDesk asks you here – then you share your screen.")
                         .font(.callout)
                 } else if model.wasAway {
                     Text("QuickDesk has to stay open until you share your screen.")
-                        .font(.callout).foregroundStyle(.red)
+                        .font(.callout).foregroundStyle(MatTheme.errorText)
                 }
-                BroadcastButton()
-                    .frame(height: 52)
-                Text("You can also share right away: then your support sees the screen as soon as you allow it. While sharing, iOS shows a red symbol at the top. Notifications can show up on the picture – QuickDesk asks before anyone watches.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                if model.warnsOfMissedQuestions { NotificationsOff() }
+                if model.deskId != nil {
+                    share
+                    Text("While sharing, iOS shows a red symbol at the top. Tap it to stop. Notifications that arrive are visible in the picture.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .onChange(of: statusLine) { announce(statusLine, important: model.viewer != nil) }
+        // the question has just gone, and VoiceOver begins to read the page from its top
+        .onChange(of: model.allowedViewer) { if model.allowedViewer != nil { announce(nextStep, important: true) } }
+    }
+
+    private var nextStep: String { String(localized: "Now tap “Share screen” and then “Start Broadcast”. Your support then sees your screen.") }
+
+    /// What the person reads out on the phone. VoiceOver says it character by character: the ID was a number of millions, the password one word.
+    private func access(_ id: String) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("YOUR ID").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(verbatim: DeskIdFormat.format(id))
+                    .font(.system(size: idSize, weight: .bold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .textSelection(.enabled)
+                    .speechSpellsOutCharacters()
+                    .accessibilityLabel(Text("Your ID"))
+                    .accessibilityValue(Text(verbatim: DeskIdFormat.spelled(id)))
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text("PASSWORD").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                HStack(spacing: 8) {
+                    Text(verbatim: model.password)
+                        .font(.system(size: passwordSize, weight: .semibold, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .textSelection(.enabled)
+                        .speechSpellsOutCharacters()
+                        .accessibilityLabel(Text("Password"))
+                        .accessibilityValue(Text(verbatim: DeskIdFormat.spelled(model.password)))
+                    if model.offersNewPassword {
+                        Button {
+                            model.newPassword()
+                            announce(String(localized: "Password") + ": " + DeskIdFormat.spelled(model.password))
+                        } label: {
+                            Image(systemName: "arrow.clockwise").tapArea()
+                        }
+                        .accessibilityLabel(Text("New password"))
+                    }
+                }
+                .frame(minHeight: 44)
             }
         }
     }
 
+    private var share: some View { BroadcastButton(fill: DeskColors.hex(model.brand, dark: scheme == .dark) ?? DeskColors.matDesk) }
+
     private var statusLine: String {
-        if let viewer = model.viewer { return String(localized: "\(viewer) is viewing your screen") }
-        switch model.isSharing ? model.status?.phase : model.appStatus?.phase {
-        case .online: return String(localized: "Ready. Tell your support your ID and password.")
-        case .reconnecting: return String(localized: "The connection broke – QuickDesk reconnects.")
-        default: return String(localized: "Connecting to the server …")
+        if let viewer = model.viewer { return String(localized: "\(ViewerName.shown(viewer)) is viewing your screen") }
+        return model.statusLine
+    }
+}
+
+struct StopSharingButton: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Button(role: .destructive) { model.stopSharing() } label: {
+            Label("Stop sharing", systemImage: "stop.circle.fill").frame(maxWidth: .infinity).tapAreaInBorder()
         }
+        .buttonStyle(.bordered)
+        // the role alone makes nothing red here: the page has a colour of its own (also that of a design)
+        .tint(MatTheme.errorTint)
+    }
+}
+
+/// Without notifications a question does not reach the person in another app: after three minutes the server gives up, and the supporter only hears that nobody answered.
+struct NotificationsOff: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Notifications are off. Stay in QuickDesk, otherwise you do not see when your support asks.", systemImage: "bell.slash.fill")
+            Button {
+                if let settings = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(settings) }
+            } label: {
+                Text("Turn on notifications").tapArea()
+            }
+        }
+        .font(.callout)
     }
 }
 
 /// "Bildschirm freigeben": the system's broadcast picker, preselected to QuickDesk's extension, behind a button of our own look.
 struct BroadcastButton: UIViewRepresentable {
+    /// Its colour (0xRRGGBB): the accent of the design, else MatDesk's.
+    var fill = DeskColors.matDesk
+
     func makeUIView(context: Context) -> BroadcastButtonView { BroadcastButtonView() }
-    func updateUIView(_ uiView: BroadcastButtonView, context: Context) {}
+    func updateUIView(_ uiView: BroadcastButtonView, context: Context) { uiView.show(fill, large: context.environment.dynamicTypeSize.isAccessibilitySize) }
+
+    /// As wide as there is room, and as high as its text needs there: with a large text size that is two lines.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: BroadcastButtonView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        return CGSize(width: width, height: uiView.height(for: width))
+    }
 }
 
 /// Our button takes the tap and presses the picker's own button: the picker made its button once, for the size it had then, and does not
@@ -235,6 +428,7 @@ struct BroadcastButton: UIViewRepresentable {
 /// (21.12.2026). The picker stays below ours, its button over the whole area: iPadOS shows the system's sheet beside that button.
 final class BroadcastButtonView: UIView {
     static let extensionId = "info.schmoldt.quickdesk.broadcast"
+    static let minHeight: CGFloat = 52
     let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 52, height: 52))
     let button: UIButton
 
@@ -242,10 +436,18 @@ final class BroadcastButtonView: UIView {
         button = UIButton(configuration: {
             var configuration = UIButton.Configuration.filled()
             configuration.title = String(localized: "Share screen")
-            configuration.image = UIImage(systemName: "rectangle.on.rectangle")
             configuration.imagePadding = 8
-            configuration.cornerStyle = .large
-            configuration.baseBackgroundColor = UIColor(red: 0x93 / 255, green: 0x33 / 255, blue: 0xEA / 255, alpha: 1)
+            // it looks like the other large buttons, which SwiftUI draws: those are capsules since iOS 26
+            if #available(iOS 26, *) { configuration.cornerStyle = .capsule } else { configuration.cornerStyle = .large }
+            configuration.titleAlignment = .center
+            configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                // two lines with a very large text
+                let lines = NSMutableParagraphStyle()
+                lines.alignment = .center
+                var headline = attributes.merging(AttributeContainer([.paragraphStyle: lines]))
+                headline.uiKit.font = attributes.uiKit.font.map { UIFont(descriptor: $0.fontDescriptor.withSymbolicTraits(.traitBold) ?? $0.fontDescriptor, size: 0) }
+                return headline
+            }
             return configuration
         }())
         super.init(frame: CGRect(x: 0, y: 0, width: 52, height: 52))
@@ -259,6 +461,23 @@ final class BroadcastButtonView: UIView {
         addSubview(picker)
         addSubview(button)
         button.addAction(UIAction { [weak self] _ in self?.openSystemSheet() }, for: .primaryActionTriggered)
+        show(DeskColors.matDesk, large: false)
+    }
+
+    /// `large`: a very large text needs the whole width, so the symbol goes.
+    func show(_ fill: UInt32, large: Bool) {
+        button.configuration?.baseBackgroundColor = UIColor(Color(hex: fill))
+        button.configuration?.baseForegroundColor = DeskColors.wantsBlack(on: fill) ? .black : .white
+        button.configuration?.image = large ? nil : UIImage(systemName: "rectangle.on.rectangle")
+    }
+
+    /// Asked for its size, a button answers for one line of text. Laid out with plenty of room its title takes the lines it needs.
+    func height(for width: CGFloat) -> CGFloat {
+        button.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
+        button.layoutIfNeeded()
+        setNeedsLayout()
+        guard let title = button.titleLabel, let insets = button.configuration?.contentInsets else { return Self.minHeight }
+        return max(Self.minHeight, (title.bounds.height + insets.top + insets.bottom).rounded(.up))
     }
 
     @available(*, unavailable)
@@ -282,24 +501,53 @@ final class BroadcastButtonView: UIView {
     }
 }
 
-/// The fixed question - always the same sentence, default "Ablehnen"; a design only adds its note below it.
+/// The fixed question - always the same sentence, default "Ablehnen"; a design only adds its note below it. The sentence is a warning: it is never cut, where it does not
+/// fit (landscape, a large text size) it scrolls. The buttons are always in sight below it.
 struct QuestionView: View {
     let question: DeskQuestion
     let brand: DeskBrand?
     let server: String
     let answer: (Bool) -> Void
 
+    /// As wide as one can read; a very large text needs all there is.
+    static func width(_ type: DynamicTypeSize) -> CGFloat { type.isAccessibilitySize ? .infinity : 560 }
+
+    var body: some View {
+        GeometryReader { area in
+            ScrollView {
+                QuestionText(question: question, brand: brand, server: server)
+                    .frame(maxWidth: .infinity, minHeight: area.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { QuestionButtons(answer: answer) }
+        .safeAreaInset(edge: .top, spacing: 0) { StatusBarCover() }
+        .interactiveDismissDisabled()
+    }
+}
+
+struct QuestionText: View {
+    let question: DeskQuestion
+    let brand: DeskBrand?
+    let server: String
+    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.dynamicTypeSize) private var type
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Spacer()
-            Image(systemName: "eye.trianglebadge.exclamationmark")
-                .font(.system(size: 44))
-                .foregroundStyle(DeskColors.red)
-                .accessibilityHidden(true)
+            // a phone on its side has no room for it
+            if height != .compact {
+                Image(systemName: "eye.trianglebadge.exclamationmark")
+                    .font(.system(size: 44))
+                    .foregroundStyle(DeskColors.red)
+                    .accessibilityHidden(true)
+            }
             Text("Allow someone to view your screen?")
                 .font(.title.weight(.bold))
-            Text("\(question.viewer) wants to view your screen – via \(server). They cannot operate this device. Only allow this if you know this person and they asked you to. You can end the session at any time with “End” in the red bar.")
-                .font(.body)
+            AddressSentence(address: server) { address in
+                Text("\(ViewerName.shown(question.viewer)) wants to view your screen – via \(address). They cannot operate this device. Only allow this if you know this person and they asked you to. You can end the session at any time with “End” in the red bar.")
+            }
+            .font(.body)
             if !question.server.isEmpty, question.server != server {
                 Text("The server calls itself “\(question.server)”.").font(.footnote).foregroundStyle(.secondary)
             }
@@ -309,19 +557,53 @@ struct QuestionView: View {
                     Text(verbatim: note).font(.callout)
                 }
             }
-            Spacer()
-            Button { answer(false) } label: {
-                Text("Decline").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
-            Button { answer(true) } label: {
-                Text("Allow").frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.bordered)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(24)
-        .interactiveDismissDisabled()
+        .frame(maxWidth: QuestionView.width(type), alignment: .leading)
+    }
+}
+
+/// "Ablehnen" first and highlighted: the default.
+struct QuestionButtons: View {
+    let answer: (Bool) -> Void
+    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        Group {
+            if height == .compact {
+                // a phone on its side: one below the other they left two lines of the question with a very large text
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { buttons }
+                    VStack(spacing: 14) { buttons }
+                }
+            } else {
+                VStack(spacing: 14) { buttons }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .frame(maxWidth: QuestionView.width(type))
+        .frame(maxWidth: .infinity)
+        // the colour of the page, not .bar: on a material iOS fills a bordered button so faintly that "Allow" looked like a word, not like a button
+        .background { Color(.systemBackground).overlay(alignment: .top) { Divider() }.ignoresSafeArea(edges: [.bottom, .horizontal]) }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button { answer(false) } label: {
+            Text("Decline").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+        }
+        .buttonStyle(.borderedProminent)
+        // the question is fixed: no design changes its colour, and in dark mode the accent for text would be too bright for white
+        .tint(DeskColors.fill)
+        .keyboardShortcut(.defaultAction)
+        Button { answer(true) } label: {
+            Text("Allow").frame(maxWidth: .infinity).padding(.vertical, 6)
+        }
+        .buttonStyle(.bordered)
+        // said here because this page stands outside the tint of the root: without one iOS fills it grey, and that is how a button looks that cannot be tapped
+        .tint(.accentColor)
     }
 }
 
@@ -333,19 +615,32 @@ struct BrandTexts: View {
             if let welcome = brand.welcome { Text(verbatim: welcome).font(.callout) }
             if let note = brand.note { Text(verbatim: note).font(.footnote).foregroundStyle(.secondary) }
             if let contact = brand.contact {
-                HStack {
-                    if let phone = contact.phone, let url = URL(string: "tel:" + phone.filter { !$0.isWhitespace }) {
-                        Link(destination: url) { Label("Call", systemImage: "phone.fill") }.buttonStyle(.bordered)
-                    }
-                    if let email = contact.email, let url = URL(string: "mailto:" + email) {
-                        Link(destination: url) { Label("E-mail", systemImage: "envelope.fill") }.buttonStyle(.bordered)
-                    }
-                    if let web = contact.web, let url = URL(string: web) {
-                        Link(destination: url) { Label("Website", systemImage: "safari.fill") }.buttonStyle(.bordered)
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { links(contact) }
+                    VStack(alignment: .leading, spacing: 10) { links(contact) }
                 }
+                .buttonStyle(.bordered)
             }
         }
+    }
+
+    @ViewBuilder private func links(_ contact: DeskBrand.Contact) -> some View {
+        if let phone = contact.phone, let url = Self.call(phone) {
+            Link(destination: url) { Label("Call", systemImage: "phone.fill").tapAreaInBorder() }
+        }
+        if let email = contact.email, let url = URL(string: "mailto:" + email) {
+            Link(destination: url) { Label("E-mail", systemImage: "envelope.fill").tapAreaInBorder() }
+        }
+        if let web = contact.web, let url = URL(string: web) {
+            Link(destination: url) { Label("Website", systemImage: "safari.fill").tapAreaInBorder() }
+        }
+    }
+
+    /// The number as people write it, "+49 (0) 40 / 123-456": the phone takes a plus and digits, and behind a country code nobody dials the zero in brackets.
+    static func call(_ phone: String) -> URL? {
+        let isAbroad = phone.first { !$0.isWhitespace } == "+"
+        let digits = (isAbroad ? phone.replacingOccurrences(of: "(0)", with: "") : phone).filter { $0.isASCII && $0.isNumber }
+        return digits.isEmpty ? nil : URL(string: "tel:" + (isAbroad ? "+" : "") + digits)
     }
 }
 
@@ -355,29 +650,80 @@ struct ServerLine: View {
 
     var body: some View {
         if let target = model.target {
+            let address = target.server.host ?? target.server.absoluteString
             VStack(alignment: .leading, spacing: 4) {
-                Text("YOUR SUPPORT").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(verbatim: target.server.host ?? target.server.absoluteString).font(.title3.weight(.semibold))
+                // only what QuickDesk knows: anybody can write an address into a link, so it never says "your support"
+                Text(model.isOnline ? "CONNECTED TO" : model.isConnecting ? "SERVER" : "NOT CONNECTED TO").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(address: address).font(.title3.weight(.semibold))
                 if let name = model.serverName ?? target.name {
                     Text("calls itself “\(name)”").font(.footnote).foregroundStyle(.secondary)
                 }
-                if !model.isSharing {
-                    Button("Other address") { model.changeServer() }.font(.footnote)
+                if model.offersOtherAddress {
+                    Button { model.changeServer() } label: { Text("Other address").font(.callout).tapArea() }
                 }
             }
         }
     }
 }
 
+/// What QuickDesk is, on the page itself: a page of its own would hide the red bar, and the question could not come up over it.
 struct AboutBlock: View {
+    private static let isGerman = Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true
+    static let privacy = URL(string: isGerman ? "https://matthix.de/matdesk-datenschutz" : "https://matthix.de/matdesk-privacy")!
+    static let help = URL(string: isGerman ? "https://matthix.de/matdesk" : "https://matthix.de/matdesk-en")!
+    static let imprint = URL(string: "https://matthix.de/impressum")!
+
+    /// "0.1.0 (20261222.1830)": every upload has a build of its own, the version stays.
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Provided with MatDesk").font(.footnote.weight(.semibold))
-            Text(verbatim: "QuickDesk iOS \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("for iPhone and iPad").font(.footnote).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Provided with MatDesk").fontWeight(.semibold)
+            Text("No advertising, no tracking, no analytics. Only those you allow see your screen. The picture goes through the server QuickDesk is connected to.")
+                .foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) { links }
+                VStack(alignment: .leading, spacing: 0) { links }
+            }
+            Group {
+                Text("QuickDesk speaks German and English. The language is changed in the settings of iOS.")
+                Text(verbatim: "QuickDesk iOS \(Self.version)").accessibilityIdentifier("version")
+                Text(verbatim: "© 2026 Matthias Schmoldt")
+            }
+            .foregroundStyle(.secondary)
         }
+        .font(.footnote)
         .padding(.top, 8)
+    }
+
+    @ViewBuilder private var links: some View {
+        Link(destination: Self.privacy) { Text("Privacy policy").tapArea() }
+        Link(destination: Self.help) { Text("Help and support").tapArea() }
+        Link(destination: Self.imprint) { Text("Imprint").tapArea() }
+    }
+}
+
+/// A sentence with the address of a server in it (`Text(address:)` is MatKit's: never hyphenated). The address stays whole as long as it fits on a line: "… via desk."
+/// read like the end of the sentence.
+struct AddressSentence: View {
+    let address: String
+    let sentence: (Text) -> Text
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            VStack(alignment: .leading, spacing: 0) {
+                // nothing to see, only as wide as the address with the mark behind it
+                Text(verbatim: address + ".").lineLimit(1).hidden().frame(height: 0)
+                sentence(Text(address: address, breaks: false)).frame(idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            }
+            sentence(Text(address: address))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(sentence(Text(verbatim: address)))
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 
@@ -388,6 +734,9 @@ enum DeskIdFormat {
         let digits = Array(id)
         return "\(String(digits[0..<3])) \(String(digits[3..<6])) \(String(digits[6..<9]))"
     }
+
+    /// "Ab3xYz" → "A b 3 x Y z": what VoiceOver reads, one character after the other.
+    static func spelled(_ text: String) -> String { text.map(String.init).joined(separator: " ") }
 }
 
 extension DeskQuestion: @retroactive Identifiable {

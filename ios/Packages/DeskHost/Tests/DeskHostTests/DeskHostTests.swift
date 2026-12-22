@@ -42,6 +42,8 @@ final class TargetTests: XCTestCase {
         XCTAssertEqual(QuickDeskTarget.parse("quickdesk://open?c=\(planCode)"), expected)
         XCTAssertEqual(QuickDeskTarget.parse("QuickDesk_\(planCode).exe"), expected)
         XCTAssertEqual(QuickDeskTarget.parse(planCode), expected)
+        XCTAssertEqual(QuickDeskTarget.parse(" quickdesk://open/\(planCode)\n"), expected, "pasted")
+        XCTAssertNil(QuickDeskTarget.parse("support.firma.de"), "an address is no link")
         XCTAssertEqual(expected.encode(), planCode, "the same bytes as Matgate's QuickDeskFiles.Code")
         XCTAssertEqual(expected.appLink?.absoluteString, "quickdesk://open/\(planCode)")
     }
@@ -63,8 +65,61 @@ final class TargetTests: XCTestCase {
     func testATypedAddressIsHttps() {
         XCTAssertEqual(QuickDeskTarget.server(typed: " support.firma.de ")?.absoluteString, "https://support.firma.de")
         XCTAssertEqual(QuickDeskTarget.server(typed: "https://Desk.Example.com/")?.absoluteString, "https://desk.example.com")
+        XCTAssertEqual(QuickDeskTarget.server(typed: "http://desk.example.com/support")?.absoluteString, "https://desk.example.com/support", "never without encryption")
+        XCTAssertEqual(QuickDeskTarget.server(typed: "http://127.0.0.1:5080")?.absoluteString, "http://127.0.0.1:5080", "this device itself: the tests")
         XCTAssertNil(QuickDeskTarget.server(typed: "kein server"))
         XCTAssertNil(QuickDeskTarget.server(typed: "ftp://desk.example.com"))
+    }
+
+    /// What a support really sends: the page of its permanent link, or the download for the PC. Taken for the address of a server, QuickDesk tried to connect for ever.
+    func testALinkForTheBrowserIsTheSameLink() {
+        let server = URL(string: "https://desk.matcloud.info")!
+        XCTAssertEqual(QuickDeskTarget.web("https://desk.matcloud.info/q/K7Q2M8PX4R"), QuickDeskTarget(server: server, link: "K7Q2M8PX4R"))
+        XCTAssertEqual(QuickDeskTarget.web(" https://Desk.MatCloud.info/q/k7q2m8px4r/?lang=de\n"), QuickDeskTarget(server: server, link: "K7Q2M8PX4R"))
+        XCTAssertEqual(QuickDeskTarget.web("desk.matcloud.info/q/K7Q2M8PX4R"), QuickDeskTarget(server: server, link: "K7Q2M8PX4R"), "a browser shows it without https://")
+        XCTAssertEqual(QuickDeskTarget.web("https://desk.matcloud.info/desk/quick/K7Q2/windows"), QuickDeskTarget(server: server, invite: "K7Q2"))
+        XCTAssertEqual(QuickDeskTarget.web("https://desk.matcloud.info/desk/quick/K7Q2M8PX4R/macos-x64"), QuickDeskTarget(server: server, link: "K7Q2M8PX4R"))
+        let below = URL(string: "https://firma.example.com/support/desk")!
+        XCTAssertEqual(QuickDeskTarget.web("https://firma.example.com/support/desk/q/K7Q2M8PX4R"), QuickDeskTarget(server: below, link: "K7Q2M8PX4R"))
+        XCTAssertEqual(QuickDeskTarget.web("https://firma.example.com/support/desk/desk/quick/K7Q2/macos"), QuickDeskTarget(server: below, invite: "K7Q2"))
+        for other in ["https://desk.matcloud.info", "https://desk.matcloud.info/q", "https://desk.matcloud.info/q/K7Q2", "https://desk.matcloud.info/desk/quick/K7Q2",
+                      "https://desk.matcloud.info/desk/quick/brand/muster_1/3.png", "quickdesk://open/\(planCode)", "ftp://desk.matcloud.info/q/K7Q2M8PX4R"] {
+            XCTAssertNil(QuickDeskTarget.web(other), other)
+        }
+    }
+
+    /// Many chats only copy a message as a whole: with the link in the middle of it the person read "neither a link nor an address".
+    func testALinkIsFoundInTheMessageItCameWith() {
+        let own = QuickDeskTarget(server: URL(string: "https://desk.rltx.de")!, invite: "K7Q2")
+        let linked = QuickDeskTarget(server: URL(string: "https://desk.matcloud.info")!, link: "K7Q2M8PX4R")
+        let messages = [
+            "Hallo, hier der Link: quickdesk://open/\(planCode).": own,
+            "Bitte öffnen:\nQuickDesk://open/\(planCode)\n\nViele Grüße\nAnna": own,
+            "(quickdesk://open?c=\(planCode))": own,
+            "Link:quickdesk://open/\(planCode)": own,
+            "Laden Sie „QuickDesk_\(planCode).exe“, danke": own,
+            "Support: <https://desk.matcloud.info/q/K7Q2M8PX4R>, bis gleich!": linked,
+            "Rufen Sie desk.matcloud.info/q/K7Q2M8PX4R auf.": linked,
+            "[Fernhilfe](https://desk.matcloud.info/q/K7Q2M8PX4R?lang=de)": linked,
+            "quickdesk://open/abc oder https://desk.matcloud.info/q/K7Q2M8PX4R": linked,
+        ]
+        for (message, target) in messages { XCTAssertEqual(QuickDeskTarget.pasted(message), target, message) }
+        for other in ["kein server", "support.firma.de", "Die Adresse ist https://support.firma.de.", "QuickDesk: bitte öffnen", "„…“", ""] {
+            XCTAssertNil(QuickDeskTarget.pasted(other), other)
+            XCTAssertFalse(QuickDeskTarget.isCut(other), other)
+        }
+    }
+
+    /// Not all of it was copied, or a mail program broke it: asked as an address, "nobody answers there" sent the person looking in the wrong place.
+    func testALinkThatWasCutIsNoAddress() {
+        for cut in ["quickdesk://open/abc", "quickdesk://open/", "Hier: quickdesk://open/\(planCode.prefix(40)).",
+                    "https://desk.matcloud.info/q/K7Q2M8", "desk.matcloud.info/q/K7Q2M8.", "https://firma.example.com/support/desk/quick/K7Q2"] {
+            XCTAssertNil(QuickDeskTarget.pasted(cut), cut)
+            XCTAssertTrue(QuickDeskTarget.isCut(cut), cut)
+        }
+        for address in ["https://support.firma.de", "firma.example.com/support/desk", "https://desk.matcloud.info/q"] {
+            XCTAssertFalse(QuickDeskTarget.isCut(address), address)
+        }
     }
 
     func testThePcKeyIsMatgates() {
@@ -120,6 +175,7 @@ final class HandshakeTests: XCTestCase {
         XCTAssertEqual(sent.last?.op, "desk.auth")
         XCTAssertEqual(sent.last?.int("attemptsLeft"), 3)
         await handshake.handle(.event("desk.password", ["session": "session-1", "password": "Ab3xYz"]))
+        await handshake.settled()
         XCTAssertEqual(asked.last?.text("viewer"), "Max Muster")
         XCTAssertEqual(sent.last?.op, "desk.accepted")
         XCTAssertEqual(sent.last?.text("mode"), "view", "a phone is only ever watched")
@@ -156,13 +212,33 @@ final class HandshakeTests: XCTestCase {
         XCTAssertEqual(sent.last?.op, "desk.auth")
     }
 
+    /// The door is closed for half a minute - not for the hour the clock is set back meanwhile.
+    func testTheDoorOpensAgainWhenTheClockIsSetBack() async {
+        let sent = HandshakeTests.Sent()
+        let now = TestClock(Date(timeIntervalSince1970: 100_000))
+        let handshake = DeskHandshake(password: "Ab3xYz", send: { sent.add($0) }, confirm: { _ in XCTFail("never asked"); return false }, clock: { now.value })
+        await handshake.handle(hello())
+        for _ in 0..<DeskHandshake.tries { await handshake.handle(.event("desk.password", ["session": "session-1", "password": "wrong"])) }
+        await handshake.handle(hello("session-2"))
+        XCTAssertEqual(sent.last?.op, "desk.denied")
+        now.value -= 3600
+        await handshake.handle(hello("session-3"))
+        XCTAssertEqual(sent.last?.op, "desk.auth")
+    }
+
     func testTheSupportersOwnInvitationSkipsThePasswordNeverTheQuestionAndNoIsNo() async {
         let sent = Sent()
         let handshake = DeskHandshake(password: "Ab3xYz", send: { sent.add($0) }, confirm: { _ in false })
         await handshake.handle(hello(invite: true))
+        await handshake.settled()
         XCTAssertEqual(sent.ops, ["desk.denied"])
         XCTAssertEqual(sent.last?.text("reason"), "declined")
         XCTAssertNil(handshake.state.session)
+    }
+
+    /// Nobody was at the device: the supporter read "declined", took it for a no and did not try again.
+    func testTheServerGivesUpFirst() {
+        XCTAssertGreaterThan(DeskHandshake.answerTime, 180 + 10, "its three minutes end first (DeskRelay.AnswerTimeout): only it can say that nobody answered")
     }
 
     func testAnAnonymousViewerIsRefusedWithoutAsking() async {
@@ -199,7 +275,10 @@ final class ScreenStreamTests: XCTestCase {
         XCTAssertGreaterThan(video.height, video.width, "portrait stays portrait")
         let ready = stream.ready(screen: iPhone, name: "Annas iPhone")
         XCTAssertEqual(ready["width"] as? Int, 1179)
-        XCTAssertEqual(ready["input"] as? String, "blocked")
+        // what the viewer's page would make of them (AgentScreenPage.cs): a note over the picture, a button for the microphone and a setting nobody finds
+        XCTAssertEqual(ready["input"] as? String, "ok", "not \"blocked\", that is a Mac that swallows mouse and keys")
+        XCTAssertNil(ready["microphone"])
+        XCTAssertNil(ready["gamepad"])
         let monitor = stream.announce(screen: iPhone, video: video, name: "Annas iPhone")
         XCTAssertEqual(monitor?.text("picture"), "h264")
         XCTAssertEqual(monitor?.int("videoHeight"), video.height)
@@ -238,8 +317,85 @@ final class ScreenStreamTests: XCTestCase {
         stream.handle(.event("screen.key", ["session": "session-1"]))
         XCTAssertTrue(stream.handle(.event("screen.config", ["session": "session-1", "picture": "tiles"])))
         XCTAssertEqual(stream.picture, "tiles")
-        XCTAssertEqual(stream.ended().text("reason"), "closed")
+        XCTAssertFalse(stream.closed)
+        stream.close()
+        XCTAssertTrue(stream.closed)
         XCTAssertFalse(stream.mayTake().take)
+        XCTAssertEqual(ScreenStream.ended(session: "session-1").text("reason"), "closed")
+    }
+
+    /// The person read for ten seconds (ReplayKit is silent then) and swipes: three pictures go out at once, and the first answer takes longer than the next picture. The
+    /// viewer's three seconds begin now, not with its last answer - else every swipe on a slow line began with a needless key picture and up to six open ones.
+    func testTheTimeToAnswerBeginsWithTheFirstOpenPicture() {
+        for picture in ["h264", "tiles"] {
+            let now = TestClock(Date(timeIntervalSince1970: 0))
+            let stream = ScreenStream(open: open(["picture": picture]), clock: { now.value })
+            let size = PixelSize(width: 2, height: 2)
+            func show() -> Bool {
+                let (take, key) = stream.mayTake()
+                guard take else { return false }
+                if picture == "tiles" { _ = stream.tiles([(0, 0, 2, 2, Data([1]))], key: key, size: size) } else { _ = stream.video(Data([1]), key: key, size: size) }
+                return true
+            }
+            let step = 1 / stream.framesPerSecond
+            XCTAssertTrue(show())
+            stream.handle(.event("screen.ack", ["session": "session-1", "seq": 1]))
+            now.value += 10
+            for _ in 0..<3 {
+                XCTAssertTrue(show(), picture)
+                now.value += step
+            }
+            XCTAssertFalse(show(), "\(picture): three are open, the viewer has just got them")
+            now.value += ScreenStream.ackPatience - 4 * step
+            XCTAssertFalse(show(), picture)
+            now.value += 2 * step
+            let (take, key) = stream.mayTake()
+            XCTAssertTrue(take, "\(picture): three seconds without an answer")
+            XCTAssertTrue(key)
+        }
+    }
+
+    /// The supporter has the person correct a clock that was an hour fast, while he watches: the picture stood still until it had caught up.
+    func testThePictureGoesOnWhenTheClockIsSetBack() {
+        let size = PixelSize(width: 2, height: 2), now = TestClock(Date(timeIntervalSince1970: 100_000))
+        let stream = ScreenStream(open: open(), clock: { now.value })
+        XCTAssertTrue(stream.mayTake().take)
+        _ = stream.video(Data([1]), key: true, size: size)
+        stream.handle(.event("screen.ack", ["session": "session-1", "seq": 1]))
+        now.value -= 3600
+        XCTAssertTrue(stream.mayTake().take)
+        _ = stream.video(Data([1]), key: false, size: size)
+        XCTAssertFalse(stream.mayTake().take, "no more pictures a second than before")
+        // three wait for an answer when it happens again
+        for _ in 0..<2 {
+            now.value += 0.1
+            XCTAssertTrue(stream.mayTake().take)
+            _ = stream.video(Data([1]), key: false, size: size)
+        }
+        now.value += 0.1
+        XCTAssertFalse(stream.mayTake().take)
+        now.value -= 3600
+        let (take, key) = stream.mayTake()
+        XCTAssertTrue(take)
+        XCTAssertTrue(key, "nobody knows how long the three have waited: start again with a key picture")
+    }
+
+    /// The supporter sees a picture that stands still: after a second of failures he hears why, once, and again when it goes on.
+    func testTheViewerHearsOfALastingFailureOnce() throws {
+        let stream = ScreenStream(open: open())
+        XCTAssertTrue(stream.works().isEmpty)
+        for _ in 1..<ScreenStream.failuresUntilWord { XCTAssertTrue(stream.failed().isEmpty) }
+        XCTAssertTrue(stream.works().isEmpty, "a short one is nobody's business")
+        for _ in 1..<ScreenStream.failuresUntilWord { XCTAssertTrue(stream.failed().isEmpty) }
+        let word = try XCTUnwrap(stream.failed().first)
+        XCTAssertEqual(word.op, "screen.status")
+        XCTAssertEqual(word.text("session"), "session-1")
+        XCTAssertEqual(word.text("state"), "error")
+        XCTAssertEqual(word.text("message"), "The screen could not be captured.", "the words of Mat.Agent")
+        for _ in 0..<10 { XCTAssertTrue(stream.failed().isEmpty) }
+        XCTAssertTrue(stream.owesKey)
+        XCTAssertEqual(stream.works().first?.text("state"), "ok")
+        XCTAssertTrue(stream.works().isEmpty)
     }
 
     func testAvccBecomesAnnexBWithTheParameterSetsInFront() {
@@ -267,14 +423,14 @@ final class ScreenStreamTests: XCTestCase {
                             [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()] as CFDictionary, &buffer)
         let picture = try XCTUnwrap(buffer)
         let done = expectation(description: "encoded")
-        var result: (Data?, Bool) = (nil, false)
-        encoder.encode(picture, key: true) { data, key in
-            result = (data, key)
+        var result = EncodedPicture.dropped
+        encoder.encode(picture, key: true) { made in
+            result = made
             done.fulfill()
         }
         wait(for: [done], timeout: 10)
-        let data = try XCTUnwrap(result.0)
-        XCTAssertTrue(result.1)
+        guard case .picture(let data, let key) = result else { XCTFail("\(result)"); return }
+        XCTAssertTrue(key)
         let types = AnnexB.unitTypes(data)
         XCTAssertEqual(Array(types.prefix(2)), [7, 8])
         XCTAssertTrue(types.contains(5))
@@ -311,13 +467,17 @@ final class ScreenStreamTests: XCTestCase {
     }
 
     func testASessionHandedOverIsAcceptedWithoutAskingAgain() async {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let bridge = Bridge(folder: folder)
+        bridge.allowed = AllowedSession(session: "handover-session-1", viewer: "Anna Meier")
         let asked = Seen()
-        let handshake = DeskHandshake(password: "Ab3xYz", send: { _ in }, confirm: { _ in asked.online = true; return false })
-        handshake.adopt(session: "handover-session-1", viewer: "Anna Meier")
+        let handshake = DeskHandshake(password: "Ab3xYz", bridge: bridge, send: { _ in }, confirm: { _ in asked.online = true; return false })
+        XCTAssertTrue(handshake.adopt(session: "handover-session-1"))
         XCTAssertEqual(handshake.acceptedSession, "handover-session-1")
         XCTAssertEqual(handshake.state.viewer, "Anna Meier")
         XCTAssertFalse(asked.online, "the person answered on the app's host already")
-        handshake.adopt(session: "bad id!", viewer: "x")
+        XCTAssertFalse(handshake.adopt(session: "bad id!"))
         XCTAssertEqual(handshake.acceptedSession, "handover-session-1", "no session from a malformed id")
         XCTAssertTrue(QuickDeskHost.deskFeatures.contains("handover"))
     }

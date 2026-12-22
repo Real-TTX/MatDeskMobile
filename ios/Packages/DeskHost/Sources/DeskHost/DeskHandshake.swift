@@ -4,14 +4,18 @@ import Foundation
 public struct DeskQuestion: Codable, Equatable, Sendable {
     public var session: String
     public var viewer: String
+    /// The name the server gives itself.
     public var server: String
+    /// The address the host that asks is connected to: this one the question names, not what the app would connect to next.
+    public var address: String?
     public var invited: Bool
     public var askedAt: Date
 
-    public init(session: String, viewer: String, server: String, invited: Bool, askedAt: Date) {
+    public init(session: String, viewer: String, server: String, address: String? = nil, invited: Bool, askedAt: Date) {
         self.session = session
         self.viewer = viewer
         self.server = server
+        self.address = address
         self.invited = invited
         self.askedAt = askedAt
     }
@@ -20,6 +24,9 @@ public struct DeskQuestion: Codable, Equatable, Sendable {
 /// The handshake between a viewer and this host (a port of Mat.Agent `Desk/DeskHandshake.cs`, reduced to a host that can only be watched): the password (six characters
 /// made here, three tries, then 30 seconds closed), the question to the person (default: no), and one session at a time. Every session is "view": the host says so in
 /// `desk.accepted`, and a request for control is answered "unsupported" (the server answers it itself for a "viewonly" host; this is the second guard).
+///
+/// Who may watch is decided here and nowhere else: by the person's yes for exactly this session. The bridge remembers it (Bridge.allowed) beyond a broken connection and
+/// for the other host of this device; it changes together with the step, under the lock, so that "End" cannot cross with a yes that is just being written down.
 public final class DeskHandshake: @unchecked Sendable {
     public enum Step: Equatable, Sendable { case idle, password, asking, accepted }
 
@@ -27,30 +34,39 @@ public final class DeskHandshake: @unchecked Sendable {
     public static let passwordLength = 6
     public static let tries = 3
     public static let lockTime: TimeInterval = 30
-    /// How long the person has to answer; the server gives up after three minutes.
-    public static let answerTime: TimeInterval = 170
+    /// How long a question waits here. The server gives up after three minutes, tells the supporter that nobody answered, and takes the question back (desk.bye). Only it can
+    /// say that: this host's word is "declined", which the supporter took for a no. So this time is the longer one, for when the server's word does not come.
+    public static let answerTime: TimeInterval = 200
 
     private let lock = NSLock()
+    private let address: String?
+    private let bridge: Bridge?
     private let send: @Sendable (AgentFrame) async -> Void
     private let confirm: @Sendable (DeskQuestion) async -> Bool
     private let clock: @Sendable () -> Date
 
-    public private(set) var password: String
+    private let password: String
     private var session: String?
     private var step: Step = .idle
     private var wrong = 0
     private var lockedUntil: Date?
     private var question: DeskQuestion?
     private var acceptedViewer: String?
+    private var asking: Task<Void, Never>?
+    /// Counts the questions: an answer is for the one it was given to, not for a later one (which could even have the same session id).
+    private var questions = 0
 
     /// Called whenever the session, the step or the question changes (the extension tells the app).
     public var changed: (@Sendable () -> Void)?
 
-    public init(password: String? = nil,
+    /// `address`: the server's, for the question. `bridge`: where the yes is remembered; without it no session is ever taken over from the server.
+    public init(password: String? = nil, address: String? = nil, bridge: Bridge? = nil,
                 send: @escaping @Sendable (AgentFrame) async -> Void,
                 confirm: @escaping @Sendable (DeskQuestion) async -> Bool,
                 clock: @escaping @Sendable () -> Date = { Date() }) {
         self.password = password ?? DeskHandshake.newPassword()
+        self.address = address
+        self.bridge = bridge
         self.send = send
         self.confirm = confirm
         self.clock = clock
@@ -79,7 +95,7 @@ public final class DeskHandshake: @unchecked Sendable {
         switch frame.op {
         case "desk.hello": await hello(frame)
         case "desk.password": await passwordGiven(frame)
-        case "desk.bye": bye(frame.text("session"))
+        case "desk.bye": if let session = frame.text("session") { bye(session) }
         case "desk.requestControl":
             if let session = frame.text("session"), session == acceptedSession {
                 await send(.event("desk.mode", ["session": session, "mode": "view", "reason": "unsupported"]))
@@ -95,14 +111,15 @@ public final class DeskHandshake: @unchecked Sendable {
         enum Answer { case ignore, busy, locked, declined, password, ask(DeskQuestion) }
         let answer: Answer = lock.withLock {
             if let session { return session == id ? .ignore : .busy }
-            if let until = lockedUntil, until > now { return .locked }
+            // with more left than it was given, the clock was set back meanwhile
+            if let until = lockedUntil, until > now, until.timeIntervalSince(now) <= DeskHandshake.lockTime + 1 { return .locked }
             // An anonymous viewer: this host does not say it takes them ("anonymous" is not in its hello) - refused without asking.
             if frame.bool("anonymous") { return .declined }
             session = id
             wrong = 0
             let viewer = QuickDeskTarget.cleanName(frame.text("viewer")) ?? "?"
             let server = QuickDeskTarget.cleanName(frame.text("server")) ?? ""
-            let asked = DeskQuestion(session: id, viewer: viewer, server: server, invited: frame.bool("inviteOwner"), askedAt: now)
+            let asked = DeskQuestion(session: id, viewer: viewer, server: server, address: address, invited: frame.bool("inviteOwner"), askedAt: now)
             question = asked
             if asked.invited {
                 step = .asking
@@ -121,7 +138,7 @@ public final class DeskHandshake: @unchecked Sendable {
             await send(.event("desk.auth", ["session": id, "passwordRequired": true, "attemptsLeft": DeskHandshake.tries]))
         case .ask(let asked):
             changed?()
-            await ask(asked)
+            ask(asked)
         }
     }
 
@@ -150,24 +167,46 @@ public final class DeskHandshake: @unchecked Sendable {
             await send(.event("desk.denied", ["session": id, "reason": "password"]))
         case .ask(let asked):
             changed?()
-            await ask(asked)
+            ask(asked)
         }
     }
 
-    private func ask(_ asked: DeskQuestion) async {
+    /// Asks the person on a task of its own, as the original does: the connection goes on reading meanwhile. A "bye" has to get through - it cancels the task, which takes
+    /// the question back -, a second viewer hears "busy", and a broken connection is noticed.
+    private func ask(_ question: DeskQuestion) {
+        lock.withLock {
+            // ended in this very moment
+            guard session == question.session, step == .asking else { return }
+            questions += 1
+            let number = questions
+            asking = Task { [weak self] in await self?.decide(question, number) }
+        }
+    }
+
+    private func decide(_ asked: DeskQuestion, _ number: Int) async {
         let allowed = await confirm(asked)
-        let still: Bool = lock.withLock {
-            guard session == asked.session, step == .asking else { return false }
+        let counts: Bool = lock.withLock {
+            // not when the viewer left, the connection broke or the person ended it while they thought about it
+            guard number == questions, session == asked.session, step == .asking else {
+                // too late: what the app wrote down with this yes opens nothing either
+                if allowed { withdrawLocked(asked.viewer) }
+                return false
+            }
             if allowed {
                 step = .accepted
                 acceptedViewer = asked.viewer
                 question = nil
+                // before the viewer hears of it: from then on the server may move the session
+                bridge?.allowed = AllowedSession(session: asked.session, viewer: asked.viewer, at: clock())
             } else {
+                // the no is for this person, not only for this session: what a yes from before still allows them is over - else their next connection came in unasked
+                if bridge?.allowed?.viewer == asked.viewer { bridge?.allowed = nil }
+                withdrawLocked(asked.viewer)
                 clearLocked()
             }
             return true
         }
-        guard still else { return }
+        guard counts else { return }
         changed?()
         if allowed {
             await send(.event("desk.accepted", ["session": asked.session, "mode": "view"]))
@@ -176,42 +215,99 @@ public final class DeskHandshake: @unchecked Sendable {
         }
     }
 
-    /// desk.handover (Matgate step 17 B): the session was accepted on the other host of this device (the app) and moved here - accepted without asking again (the
-    /// server sends it only to the socket of this registration, and only for a session the person allowed).
-    public func adopt(session id: String, viewer: String) {
-        guard DeskHandshake.isSession(id) else { return }
-        lock.withLock {
-            session = id
-            step = .accepted
-            question = nil
-            wrong = 0
-            acceptedViewer = QuickDeskTarget.cleanName(viewer) ?? "?"
-        }
-        changed?()
+    /// Tests: until the last question is decided or taken back.
+    func settled() async {
+        let last = lock.withLock { asking }
+        await last?.value
     }
 
-    /// The viewer is gone (desk.bye), or the connection broke (nil: every session).
-    public func bye(_ id: String?) {
-        let was: Bool = lock.withLock {
-            guard session != nil, id == nil || session == id else { return false }
-            clearLocked()
-            return true
+    /// desk.handover (Matgate step 17 B): the server says a session of this registration was accepted before, on the other host of this device or on this one before its
+    /// connection broke, and moved here. It goes on without asking again only when the person allowed exactly this session on this device - the server's word alone opens
+    /// nothing. False: not allowed (any more), and nothing changed.
+    public func adopt(session id: String) -> Bool {
+        let (adopted, open): (Bool, Task<Void, Never>?) = lock.withLock {
+            guard DeskHandshake.isSession(id), let bridge, let allowed = bridge.allowed, allowed.covers(id, now: clock()) else { return (false, nil) }
+            let open = clearLocked()
+            session = id
+            step = .accepted
+            acceptedViewer = allowed.viewer
+            // a server that moves the session needs no second way in for its viewer
+            bridge.approval = nil
+            return (true, open)
         }
+        open?.cancel()
+        if adopted { changed?() }
+        return adopted
+    }
+
+    /// The viewer is gone (desk.bye): what the person allowed is over with it - this session, and the viewer's next connection as well: whoever hung up while iOS counted down
+    /// to the broadcast came in again without a question. Nil: the connection broke - nobody is there now, but what was allowed stays for a while (AllowedSession.lasts),
+    /// because the server brings the session back with the next connection, or ends it when the broadcast's host takes over (HostApproval).
+    public func bye(_ id: String?) {
+        let (was, open): (Bool, Task<Void, Never>?) = lock.withLock {
+            if let id { forgetLocked(id) }
+            guard session != nil, id == nil || session == id else { return (false, nil) }
+            return (true, clearLocked())
+        }
+        open?.cancel()
         if was { changed?() }
     }
 
-    /// A new password (the one before opens nothing any more).
-    public func renewPassword() {
-        lock.withLock { password = DeskHandshake.newPassword() }
-        changed?()
+    /// The person ends it ("Beenden"): nobody is allowed any more, neither now nor when the server brings the session back. Returns who has to hear of it.
+    public func end() -> (session: String, accepted: Bool)? {
+        let (over, open): ((session: String, accepted: Bool)?, Task<Void, Never>?) = lock.withLock {
+            bridge?.revoke()
+            let over = session.map { (session: $0, accepted: step == .accepted) }
+            return (over, clearLocked())
+        }
+        open?.cancel()
+        if over != nil { changed?() }
+        return over
     }
 
-    private func clearLocked() {
+    /// The viewer of this session hung up, perhaps after the connection had broken already: then only the bridge still knows them.
+    private func forgetLocked(_ id: String) {
+        let allowed = bridge?.allowed.flatMap { $0.session == id ? $0 : nil }
+        let viewer = session == id ? acceptedViewer ?? question?.viewer : allowed?.viewer
+        if allowed != nil { bridge?.allowed = nil }
+        if let viewer { withdrawLocked(viewer) }
+    }
+
+    /// The next connection of this viewer is asked about.
+    private func withdrawLocked(_ viewer: String) {
+        if bridge?.approval?.viewer == viewer { bridge?.approval = nil }
+    }
+
+    /// Every few seconds while connected: keeps what the person allowed up to date while its session runs. When it is gone, the person ended the session on the other side
+    /// (the app) and the knock did not come through here: it is over here too, and its id is returned.
+    func hold() -> String? {
+        let over: String? = lock.withLock {
+            guard step == .accepted, let id = session, let bridge else { return nil }
+            guard var allowed = bridge.allowed, allowed.session == id else {
+                clearLocked()
+                return id
+            }
+            let now = clock()
+            if abs(now.timeIntervalSince(allowed.at)) >= AllowedSession.renewedEvery {
+                allowed.at = now
+                bridge.renew(allowed)
+            }
+            return nil
+        }
+        if over != nil { changed?() }
+        return over
+    }
+
+    /// Nobody is there any more. Returns the question that is still open: the caller cancels it, after the lock.
+    @discardableResult
+    private func clearLocked() -> Task<Void, Never>? {
+        let open = step == .asking ? asking : nil
         session = nil
         step = .idle
         question = nil
         acceptedViewer = nil
         wrong = 0
+        return open
     }
 
     /// Compared in constant time.

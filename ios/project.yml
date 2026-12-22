@@ -19,7 +19,7 @@ packages:
   # MatKit by its tag (github.com/Real-TTX/MatKit); MATKIT_LOCAL=1 (scripts/build.sh) adds the checkout ../../MatKit as a local package, which overrides it
   MatKit:
     url: https://github.com/Real-TTX/MatKit
-    from: 0.2.0
+    from: 0.3.1
   # The desk host: Desk-API v1 of Matgate/MatDesk as a host speaks it (Swift port of Mat.Agent's DeskHost/DeskHandshake, wire, picture), tested with swift test on the Mac
   DeskHost:
     path: Packages/DeskHost
@@ -56,9 +56,11 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: info.schmoldt.quickdesk
             CFBundleURLSchemes: [quickdesk]
-        # a local desk server in tests (http://<LAN address>); everything else is https
+        # the desk server of the tests on this device itself (http://127.0.0.1); everything else is https (QuickDeskTarget.isAllowed)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # a support with a server in the same network: iOS asks before the first connection (German: Resources/de.lproj/InfoPlist.strings)
+        NSLocalNetworkUsageDescription: QuickDesk connects to the server of your support in the local network.
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: App/QuickDesk.entitlements
@@ -90,6 +92,9 @@ targets:
         CFBundleDisplayName: QuickDesk
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # its notification asks the person: German or English as the device has it (Broadcast/*.lproj)
+        CFBundleDevelopmentRegion: en
+        CFBundleAllowMixedLocalizations: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
@@ -117,6 +122,22 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.quickdesk.tests
 
+  # The screenshot tour (scripts/build.sh screenshots): QuickDesk in made-up states (QUICKDESK_DEMO, App/AppModel.swift)
+  QuickDeskUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: QuickDesk
+      - package: MatKit
+        product: MatTestSupport
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.quickdesk.uitests
+        TEST_TARGET_NAME: QuickDesk
+
 schemes:
   QuickDesk:
     build:
@@ -130,3 +151,11 @@ schemes:
         - QuickDeskTests
     archive:
       config: Release
+  QuickDeskScreenshots:
+    build:
+      targets:
+        QuickDesk: all
+    test:
+      config: Debug
+      targets:
+        - QuickDeskUITests

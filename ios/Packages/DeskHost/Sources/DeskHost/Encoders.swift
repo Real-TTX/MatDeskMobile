@@ -13,10 +13,7 @@ public final class FrameConverter {
 
     public init() {}
 
-    deinit {
-        if let rotation { VTPixelRotationSessionInvalidate(rotation) }
-        if let transfer { VTPixelTransferSessionInvalidate(transfer) }
-    }
+    deinit { reset() }
 
     /// The size of the picture once it is upright.
     public static func upright(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> PixelSize {
@@ -28,7 +25,22 @@ public final class FrameConverter {
     }
 
     /// The picture upright, scaled to `size`, in `format` (kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange or kCVPixelFormatType_32BGRA); nil when VideoToolbox fails.
+    /// The next picture then gets new sessions and buffers: what failed once would fail again.
     public func convert(_ source: CVPixelBuffer, orientation: CGImagePropertyOrientation, to size: PixelSize, format: OSType) -> CVPixelBuffer? {
+        if let made = converted(source, orientation: orientation, to: size, format: format) { return made }
+        reset()
+        return nil
+    }
+
+    private func reset() {
+        if let rotation { VTPixelRotationSessionInvalidate(rotation) }
+        if let transfer { VTPixelTransferSessionInvalidate(transfer) }
+        rotation = nil
+        transfer = nil
+        pools = [:]
+    }
+
+    private func converted(_ source: CVPixelBuffer, orientation: CGImagePropertyOrientation, to size: PixelSize, format: OSType) -> CVPixelBuffer? {
         var picture = source
         if let turn = FrameConverter.rotation(for: orientation) {
             if rotation == nil {
@@ -79,9 +91,26 @@ public final class FrameConverter {
     }
 }
 
+/// What became of a picture that was given to the encoder.
+public enum EncodedPicture: Sendable {
+    /// An Annex B access unit; `key` when it is a key picture.
+    case picture(Data, key: Bool)
+    /// Left out, because the pictures before took the rate: the encoder goes on with the next one.
+    case dropped
+    /// The encoder is broken. VideoToolbox does not heal by itself (kVTInvalidSessionErr, kVTVideoEncoderMalfunctionErr): it takes a new one.
+    case failed
+}
+
+/// Makes the video of a screen session (H264Encoder; the tests give the host one that fails).
+public protocol VideoEncoder: AnyObject {
+    var size: PixelSize { get }
+    /// `done` is called once, on any thread. It must not let the encoder go: that waits for the pictures under way (H264Encoder.deinit).
+    func encode(_ buffer: CVPixelBuffer, key: Bool, done: @escaping (EncodedPicture) -> Void)
+}
+
 /// H.264 with VideoToolbox as the viewers expect it (DeskApi.PictureH264): Constrained Baseline, no B-frames, real time, a key picture only when asked, SPS and PPS
 /// in front of every key picture, Annex B.
-public final class H264Encoder {
+public final class H264Encoder: VideoEncoder {
     public let size: PixelSize
     private var session: VTCompressionSession?
     private var frame: Int64 = 0
@@ -121,18 +150,21 @@ public final class H264Encoder {
         }
     }
 
-    /// Encodes one picture (NV12 in `size`); `done` gets the Annex B access unit and whether it is a key picture, or nil when the encoder dropped it.
-    public func encode(_ buffer: CVPixelBuffer, key: Bool, done: @escaping (Data?, Bool) -> Void) {
-        guard let session else { done(nil, false); return }
+    /// Encodes one picture (NV12 in `size`).
+    public func encode(_ buffer: CVPixelBuffer, key: Bool, done: @escaping (EncodedPicture) -> Void) {
+        guard let session else { done(.failed); return }
         frame += 1
         let time = CMTime(value: frame, timescale: 30)
         let options = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary : nil
         let status = VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: time, duration: .invalid,
-                                                     frameProperties: options, infoFlagsOut: nil) { status, _, sample in
-            guard status == noErr, let sample, let unit = H264Encoder.annexB(sample) else { done(nil, false); return }
-            done(unit.data, unit.key)
+                                                     frameProperties: options, infoFlagsOut: nil) { status, flags, sample in
+            guard status == noErr else { done(.failed); return }
+            guard !flags.contains(.frameDropped), let sample else { done(.dropped); return }
+            guard let unit = H264Encoder.annexB(sample) else { done(.failed); return }
+            done(.picture(unit.data, key: unit.key))
         }
-        if status != noErr { done(nil, false) }
+        // then there is no answer for this picture
+        if status != noErr { done(.failed) }
     }
 
     static func annexB(_ sample: CMSampleBuffer) -> (data: Data, key: Bool)? {
