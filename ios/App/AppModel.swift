@@ -80,6 +80,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var everOnline = false
     /// The person does not see in another app when the support asks.
     @Published private(set) var notificationsOff = false
+    /// What the supporter has written, the newest first (Bridge.texts). It stays when the session is over, until the person puts it away or allows somebody else.
+    @Published private(set) var texts: [SessionText] = []
+    /// What the person is writing to the supporter, and how far their last text has come.
+    @Published var draft = ""
+    @Published private(set) var sending: Sending?
+    /// Whom the texts on the page are from and for.
+    private var partner: String?
     /// Somebody has seen the screen, or the person stopped sharing: the help is over (remindsToStay).
     private var served = false
     /// Whoever watches the broadcast, or was allowed right before it began: when they are gone, the page says so (noticeLeaving).
@@ -90,8 +97,9 @@ final class AppModel: ObservableObject {
     private let bridge: Bridge?
     private let session: URLSession
     private let notifications: Notifications
+    private let clipboard: (String) -> Void
     /// The time, for whatever a test sets it: the age of the configuration (care) and of an answer (isAnswered), the patience with an address (check), how long nobody has
-    /// watched the broadcast (noticeLeaving).
+    /// watched the broadcast (noticeLeaving), how long a text is waited for (hear).
     private let clock: () -> Date
     private var checkingNotifications: Task<Void, Never>?
     private var registration: QuickRegistration?
@@ -123,11 +131,13 @@ final class AppModel: ObservableObject {
     /// How long the screen stays on for somebody who only waits to be called.
     static let waitsAwake: TimeInterval = 10 * 60
 
-    /// Tests give a folder, a session, notifications and a clock of their own.
-    init(bridge: Bridge? = Bridge(), session: URLSession = .shared, notifications: Notifications = .system, clock: @escaping () -> Date = { Date() }) {
+    /// Tests give a folder, a session, notifications, a clipboard and a clock of their own.
+    init(bridge: Bridge? = Bridge(), session: URLSession = .shared, notifications: Notifications = .system,
+         clipboard: @escaping (String) -> Void = { UIPasteboard.general.string = $0 }, clock: @escaping () -> Date = { Date() }) {
         self.bridge = bridge
         self.session = session
         self.notifications = notifications
+        self.clipboard = clipboard
         self.clock = clock
         answers.over = { session in notifications.remove("question-\(session)") }
         bridge?.observe(.status) { [weak self] in
@@ -152,9 +162,9 @@ final class AppModel: ObservableObject {
     private func pickUp() {
         let sharing = extensionAlive
         if !sharing { bridge?.revoke() }
-        guard let config = bridge?.config else { return }
-        guard sharing || config.isFresh(now: clock()) else {
+        guard let config = bridge?.config, sharing || config.isFresh(now: clock()) else {
             bridge?.config = nil
+            bridge?.forgetTexts()
             return
         }
         take(config)
@@ -331,6 +341,7 @@ final class AppModel: ObservableObject {
         starting = nil
         stopAppHost()
         bridge?.revoke()
+        forgetTexts()
         allowedViewer = nil
         target = nil
         brand = nil
@@ -444,6 +455,9 @@ final class AppModel: ObservableObject {
                 // as it is by now: a word from before "End" would bring the supporter's name back
                 self.appHostChanged(host.status)
             }
+        }
+        host.textCame = { [weak self] viewer in
+            Task { @MainActor in self?.textCame(viewer) }
         }
         appHost = host
         appStatus = host.status
@@ -590,6 +604,7 @@ final class AppModel: ObservableObject {
             endHold()
             frontSince = Date()
             notifications.remove(AppModel.keepOpen)
+            notifications.remove(AppModel.textIsThere)
             readStatus()
             startAppHost()
             checkNotifications()
@@ -738,6 +753,7 @@ final class AppModel: ObservableObject {
         guard let bridge else { return }
         let before = status, read = bridge.status
         status = read
+        readTexts()
         if let read, read.isAlive {
             if AppModel.hasCome(before, read) {
                 problem = nil
@@ -751,6 +767,7 @@ final class AppModel: ObservableObject {
             if appHost != nil, HostTurn.appLetsGo(broadcast: read, onlineSince: broadcastOnline) { stopAppHost() }
             allowedViewer = nil
             if read.viewer != nil { served = true }
+            hear(read)
             notifications.remove(AppModel.keepOpen)
             // it runs with a server this app does not have: the card shows that one - and always "Stop sharing"
             if target == nil, let config = bridge.config { take(config) }
@@ -800,6 +817,7 @@ final class AppModel: ObservableObject {
     func answer(_ allow: Bool, to asked: DeskQuestion) {
         guard question == asked else { return }
         question = nil
+        if allow { meet(asked.viewer) }
         if asking == asked {
             // the app's own host asked: allowed means the screen must be shared now (the server moves the session to the broadcast's host; an older server ends it,
             // then the broadcast's host accepts this viewer's next connection without asking)
@@ -834,6 +852,107 @@ final class AppModel: ObservableObject {
         bridge?.revoke()
         appHost?.endSession()
         Bridge.post(.endSession)
+    }
+
+    // ---- texts (Matgate step 17 C) ----
+
+    /// The person's last text on its way to the supporter.
+    struct Sending: Equatable {
+        enum State: Equatable { case underWay, arrived, failed(String?) }
+        var text: SessionText
+        var state: State = .underWay
+    }
+
+    /// The notification that the supporter sent a text, without the text itself; the extension posts it as well.
+    static let textIsThere = "text"
+
+    /// Whether the page has a field for a text to the supporter: somebody watches, and their program takes texts.
+    var takesText: Bool { viewer != nil && status?.takesText == true }
+
+    /// The person let somebody in. What another supporter wrote, or was to read, is not for them: they see the page. Without a name nobody knows who it is.
+    private func meet(_ viewer: String) {
+        let isKnown = ViewerName.known(viewer) != nil
+        if !isKnown || partner != viewer { (draft, sending) = ("", nil) }
+        partner = viewer
+        bridge?.forgetTexts(except: isKnown ? viewer : nil)
+        readTexts()
+    }
+
+    private func forgetTexts() {
+        bridge?.forgetTexts()
+        (texts, draft, sending, partner) = ([], "", nil, nil)
+    }
+
+    private func readTexts() {
+        guard let read = bridge?.texts, read != texts else { return }
+        texts = read
+    }
+
+    /// A text came to the app's own host (the screen is not shared yet).
+    private func textCame(_ viewer: String) {
+        readTexts()
+        if !active { notifications.post(AppModel.textIsThere, String(localized: "\(ViewerName.shown(viewer)) has sent you a text. Tap here to read it.")) }
+    }
+
+    /// Only this puts a text of the supporter into the clipboard.
+    func copy(_ text: SessionText) { clipboard(text.text) }
+
+    func putAway(_ text: SessionText) {
+        bridge?.removeText(text.id)
+        texts.removeAll { $0.id == text.id }
+    }
+
+    /// The system's paste button: to what is there already it is added, so nothing the person typed is lost.
+    func paste(_ text: String) {
+        let clean = SessionText.clean(text)
+        draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : "\n") + clean
+    }
+
+    var canSend: Bool { takesText && sending?.state != .underWay && SessionText.refusal(SessionText.clean(draft)) == nil }
+
+    /// The extension's host has the connection, and sends it. Tried again, a text keeps its id: when only the answer was lost, the supporter sees it once.
+    func sendText() {
+        guard canSend, let bridge, let viewer else { return }
+        let clean = SessionText.clean(draft)
+        var text = SessionText(text: clean, session: "", viewer: viewer, at: clock())
+        if let before = sending, case .failed = before.state, before.text.text == clean, before.text.viewer == viewer { text.id = before.text.id }
+        sending = Sending(text: text)
+        bridge.outgoing = text
+        Bridge.post(.sendText)
+    }
+
+    /// What became of it: the supporter's program has it, somebody refused it, or nobody has said anything for too long. The answer can still come after that.
+    private func hear(_ host: HostStatus) {
+        guard var now = sending, now.state != .arrived else { return }
+        if let sent = host.sent, sent.id == now.text.id, sent.state != .underWay {
+            // tried again: the refusal of the first try is still in the status until the extension has read the second one
+            if sent.state == .refused, isJustSent(now) { return }
+            now.state = sent.state == .received ? .arrived : .failed(sent.reason)
+        } else if now.state == .underWay, abs(clock().timeIntervalSince(now.text.at)) >= SessionText.answerTime {
+            now.state = .failed(nil)
+        }
+        guard now != sending else { return }
+        sending = now
+        // unless the person has gone on writing meanwhile
+        if now.state == .arrived, SessionText.clean(draft) == now.text.text { draft = "" }
+    }
+
+    private func isJustSent(_ now: Sending) -> Bool { now.state == .underWay && bridge?.outgoing?.id == now.text.id }
+
+    /// What the page says below the field.
+    var sendLine: (text: String, isProblem: Bool)? {
+        let clean = SessionText.clean(draft)
+        if SessionText.refusal(clean) == SessionText.tooLong {
+            return (String(localized: "This text is too long. You can send up to \(SessionText.maxLength) characters."), true)
+        }
+        switch sending?.state {
+        case .underWay: return (String(localized: "Sending …"), false)
+        case .arrived where draft.isEmpty: return (String(localized: "The text has arrived."), false)
+        case .failed(SessionText.tooMany) where sending?.text.text == clean:
+            return (String(localized: "Those were too many texts at once. Wait a minute, then tap “Send” again."), true)
+        case .failed where sending?.text.text == clean: return (String(localized: "The text has not arrived. Tap “Send” again."), true)
+        default: return nil
+        }
     }
 
     /// What the person can do when the server turned them away. A broadcast that runs stays with its server: it has to end first, until then nothing else would work.
@@ -892,9 +1011,10 @@ extension AppModel {
         let model = AppModel(bridge: nil, notifications: Notifications(status: { .authorized }, ask: {}, post: { _, _ in }, remove: { _ in }))
         let viewer = "Anna Berger", id = "123456789", password = "Ab3xYz"
         let server = QuickDeskTarget(server: QuickDeskTarget.masterURL), support = URL(string: "https://hilfe.example.com")!
-        func host(_ phase: HostStatus.Phase, _ problem: String? = nil, viewer: String? = nil) -> HostStatus {
-            HostStatus(phase: phase, problem: problem, viewer: viewer)
+        func host(_ phase: HostStatus.Phase, _ problem: String? = nil, viewer: String? = nil, takesText: Bool? = nil) -> HostStatus {
+            HostStatus(phase: phase, problem: problem, viewer: viewer, takesText: takesText)
         }
+        func text(_ words: String) -> SessionText { SessionText(text: words, session: "demo", viewer: viewer) }
         // a broadcast says every few seconds that it lives
         Timer.scheduledTimer(withTimeInterval: HostStatus.heartbeatEvery, repeats: true) { [weak model] _ in
             Task { @MainActor in model?.status?.heartbeat = Date() }
@@ -937,6 +1057,19 @@ extension AppModel {
             model.expected = viewer
         case "watched":
             ready(server, nil, sharing: host(.online, viewer: viewer), id: id)
+        case "text":
+            ready(server, nil, sharing: host(.online, viewer: viewer, takesText: true), id: id)
+            model.texts = [text("https://hilfe.example.com/vpn"), text("Lizenzschlüssel:\nMUSTER-4711-ABCD-0815")]
+        case "text-long":
+            ready(server, host(.online), id: id)
+            model.texts = [text((1...30).map { "\($0). Öffnen Sie die Einstellungen und tippen Sie auf „Allgemein“." }.joined(separator: "\n"))]
+        case "text-sent":
+            ready(server, nil, sharing: host(.online, viewer: viewer, takesText: true), id: id)
+            model.sending = Sending(text: text("x"), state: .arrived)
+        case "text-failed":
+            ready(server, nil, sharing: host(.online, viewer: viewer, takesText: true), id: id)
+            model.draft = "Fehler 0x80070005: Zugriff verweigert.\nDie Datei „Rechnung 2026-118.pdf“ konnte nicht geöffnet werden."
+            model.sending = Sending(text: text(model.draft), state: .failed(nil))
         case "silent":
             ready(server, nil, sharing: host(.online), id: id)
             model.notificationsOff = true

@@ -45,6 +45,10 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
             Bridge.post(.status)
             if status.viewer == nil { SampleHandler.unnotify(SampleHandler.watching) }
         }
+        // the text itself is not in the notification: that one is on the locked screen, and in the picture
+        host.textCame = { viewer in
+            SampleHandler.notify(SampleHandler.text, String(localized: "\(SampleHandler.name(viewer)) has sent you a text. Tap here to read it."))
+        }
         self.host = host
         self.writer = writer
         writer.write { host.status }
@@ -56,6 +60,11 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         }
         bridge.observe(.endSession) { [weak self] in
             self?.host?.endSession()
+        }
+        bridge.outgoing = nil
+        bridge.observe(.sendText) { [weak self] in
+            guard let text = self?.bridge?.takeOutgoing() else { return }
+            self?.host?.say(text)
         }
         bridge.observe(.stop) { [weak self] in
             self?.finish(String(localized: "Sharing has ended."))
@@ -128,9 +137,11 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     }
 
     /// As the app calls the supporter (ViewerName): "?" is a server that names nobody.
-    static func name(of question: DeskQuestion) -> String {
-        question.viewer.isEmpty || question.viewer == "?" ? String(localized: "Someone") : question.viewer
-    }
+    static func name(of question: DeskQuestion) -> String { name(question.viewer) }
+    static func name(_ viewer: String) -> String { viewer.isEmpty || viewer == "?" ? String(localized: "Someone") : viewer }
+
+    /// The notification that the supporter sent a text. QuickDesk takes it away when it comes to the front (AppModel.textCame).
+    static let text = "text"
 
     /// The notification that somebody watches who was not asked for again; it goes with the session.
     static let watching = "watching"

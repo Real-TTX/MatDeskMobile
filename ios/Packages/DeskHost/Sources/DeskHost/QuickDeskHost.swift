@@ -19,7 +19,7 @@ public final class QuickDeskHost: @unchecked Sendable {
     /// Asked before every connection attempt: false ends run() (the app's host, once the broadcast's host is there).
     public var mayConnect: (@Sendable () -> Bool)?
     /// What the hello says this host can do (docs/HOST-WIRE.md › 5): a word more or less here changes what the server does with it.
-    public static let deskFeatures = ["viewmode", "viewonly", "handover"]
+    public static let deskFeatures = ["viewmode", "viewonly", "handover", "text"]
     public static let pingEvery: UInt64 = 20
     /// The longest pause between two attempts to connect, in seconds.
     public static let longestPause: UInt64 = 15
@@ -30,7 +30,11 @@ public final class QuickDeskHost: @unchecked Sendable {
     /// `problem` while something answers at the address, but no secure connection comes about (RegistrationError.notSecure).
     public static let notSecure = "not_secure"
 
+    /// A new text of the supporter is there (Bridge.texts): the one who sent it. Called on any thread.
+    public var textCame: (@Sendable (String) -> Void)?
+
     private let config: HostConfig
+    private let bridge: Bridge?
     private let api: DeskServerAPI
     private let lock = NSLock()
     private var socket: HostSocket?
@@ -38,6 +42,9 @@ public final class QuickDeskHost: @unchecked Sendable {
     /// What the viewer of this session last asked to see. It outlives a broken connection: the server brings the session back with the screen.open it began with
     /// (DeskRelay.cs keeps that one), and a supporter who had chosen "low" for a slow line got the full picture again.
     private var wish: (session: String, open: [String: Any])?
+    /// The person's last text (`say`), and the ids of the supporter's texts of this session that are on the page already.
+    private var sent: SentText?
+    private var shown: (session: String, ids: Set<String>) = ("", [])
     private var screen: PixelSize
     private var registration: QuickRegistration?
     private var phase: HostStatus.Phase = .starting
@@ -77,6 +84,7 @@ public final class QuickDeskHost: @unchecked Sendable {
     public init(config: HostConfig, role: Role = .broadcast, bridge: Bridge? = nil, confirm: @escaping @Sendable (DeskQuestion) async -> Bool,
                 session: URLSession = .shared) {
         self.config = config
+        self.bridge = bridge
         self.role = role
         api = DeskServerAPI(server: config.target.server, session: session)
         screen = config.screen
@@ -87,10 +95,11 @@ public final class QuickDeskHost: @unchecked Sendable {
     }
 
     public var status: HostStatus {
-        let state = handshake.state
+        let state = handshake.state, takesText = handshake.textSession != nil
         return lock.withLock {
             HostStatus(phase: phase, problem: problem, deskId: registration?.deskId, registration: registration, question: state.step == .asking ? state.question : nil,
-                       viewer: state.step == .accepted ? state.viewer : nil, since: state.step == .accepted ? since : nil)
+                       viewer: state.step == .accepted ? state.viewer : nil, since: state.step == .accepted ? since : nil,
+                       takesText: takesText ? true : nil, sent: sent)
         }
     }
 
@@ -260,6 +269,14 @@ public final class QuickDeskHost: @unchecked Sendable {
             await adopt(frame)
             return
         }
+        if frame.op == "desk.text" {
+            await take(frame)
+            return
+        }
+        if frame.op == "desk.textState" {
+            heard(frame)
+            return
+        }
         if frame.op.hasPrefix("desk.") {
             await handshake.handle(frame)
             if frame.op == "desk.bye", let session = frame.text("session") { closeStream(of: session) }
@@ -301,7 +318,7 @@ public final class QuickDeskHost: @unchecked Sendable {
     /// whatever the server says: its viewer hears that it is over (the first word may have been lost with the connection).
     func adopt(_ frame: AgentFrame) async {
         guard let session = frame.text("session"), DeskHandshake.isSession(session) else { return }
-        guard handshake.adopt(session: session) else {
+        guard handshake.adopt(session: session, takesText: frame.bool("text")) else {
             await tell(ScreenStream.ended(session: session))
             return
         }
@@ -323,6 +340,55 @@ public final class QuickDeskHost: @unchecked Sendable {
             anew = true
             return screen
         }
+    }
+
+    // ---- texts (Matgate step 17 C) ----
+
+    /// desk.text: the supporter sends a text. It is kept for the page (Bridge.keep), and the answer says so; one that comes again because the answer was lost is shown once.
+    /// Nothing reaches the clipboard here: that takes the person's tap on "Copy".
+    private func take(_ frame: AgentFrame) async {
+        guard let session = frame.text("session"), let id = frame.text("id"), SessionText.isId(id), let viewer = handshake.state.viewer, session == handshake.acceptedSession
+        else { return }
+        let text = SessionText.clean(frame.text("text") ?? "")
+        if let reason = bridge == nil ? SessionText.unsupported : SessionText.refusal(text) {
+            await send(.event("desk.textState", ["session": session, "id": id, "state": "refused", "reason": reason]))
+            return
+        }
+        let isNew = lock.withLock {
+            if shown.session != session { shown = (session, []) }
+            return !shown.ids.contains(id)
+        }
+        if isNew {
+            // could not be kept: no answer, so the supporter hears that it did not arrive
+            guard bridge?.keep(SessionText(id: id, text: text, session: session, viewer: viewer)) == true else { return }
+            lock.withLock { _ = shown.ids.insert(id) }
+        }
+        await send(.event("desk.textState", ["session": session, "id": id, "state": "received"]))
+        guard isNew else { return }
+        textCame?(viewer)
+        report()
+    }
+
+    /// desk.textState: what became of the person's last text.
+    private func heard(_ frame: AgentFrame) {
+        guard let session = frame.text("session"), session == handshake.acceptedSession, let id = frame.text("id") else { return }
+        let isMine = lock.withLock {
+            guard sent?.id == id else { return false }
+            sent = frame.text("state") == "received" ? SentText(id: id, state: .received) : SentText(id: id, state: .refused, reason: frame.text("reason"))
+            return true
+        }
+        if isMine { report() }
+    }
+
+    /// The person sends the supporter a text; `status.sent` says what becomes of it. Only to the supporter it was written for: by the time it gets here, another one can be there.
+    public func say(_ text: SessionText) {
+        let clean = SessionText.clean(text.text)
+        let session = handshake.textSession.flatMap { $0.viewer == text.viewer ? $0.session : nil }
+        let refusal = session == nil ? SessionText.notAccepted : SessionText.refusal(clean)
+        lock.withLock { sent = SentText(id: text.id, state: refusal == nil ? .underWay : .refused, reason: refusal) }
+        report()
+        guard let session, refusal == nil else { return }
+        Task { await tell(.event("desk.text", ["session": session, "id": text.id, "text": clean])) }
     }
 
     // ---- the picture ----

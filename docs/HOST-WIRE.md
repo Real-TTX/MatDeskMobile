@@ -1,6 +1,6 @@
 # Desk-Host-Draht (QuickDesk als Host, Nachbau)
 
-Gelesen aus Real-TTX/MatGate dev (12b6498, 20.12.2026). Pfade beziehen sich auf das MatGate-Repo; `ThixDesk/` meint Real-TTX/MatDeskDesktop. Rahmen: `[u32 BE Länge des Kopfs][JSON-Kopf UTF-8][Nutzlast]`, eine binäre WebSocket-Nachricht je Rahmen (`Mat.Desk.Server/Wire/AgentWire.cs`). Seit MatGate#51 sagt ein Handy-Host zusätzlich `viewonly` (siehe CONCEPT.md › 4), seit MatGate#58 auch `handover`: Der Server zieht eine zugelassene Sitzung auf eine neue Verbindung desselben Geräts um (§2a Nr. 8, CONCEPT.md › 2).
+Gelesen aus Real-TTX/MatGate dev (12b6498, 20.12.2026). Pfade beziehen sich auf das MatGate-Repo; `ThixDesk/` meint Real-TTX/MatDeskDesktop. Rahmen: `[u32 BE Länge des Kopfs][JSON-Kopf UTF-8][Nutzlast]`, eine binäre WebSocket-Nachricht je Rahmen (`Mat.Desk.Server/Wire/AgentWire.cs`). Seit MatGate#51 sagt ein Handy-Host zusätzlich `viewonly` (siehe CONCEPT.md › 4), seit MatGate#58 auch `handover`: Der Server zieht eine zugelassene Sitzung auf eine neue Verbindung desselben Geräts um (§2a Nr. 8, CONCEPT.md › 2). Seit MatGate#86 (Matgate 0.96.0) auch `text`: Text zwischen dem Supporter und der Person (§2a Nr. 9 und 10, CONCEPT.md › 2).
 
 ## 0. Ground rules of the wire
 
@@ -23,7 +23,7 @@ Built in `agent/Mat.Agent/Connection.cs:106-133`, parsed in `Mat.Desk.Server/Wir
   "protocol":"1", "version":"0.1.0", "name":"Annas iPhone", "machine":"Annas iPhone", "user":"",
   "os":"iOS 18.2", "platform":"ios-arm64", "autoUpdate":false, "canUpdate":false,
   "plugins":[{"id":"screen","kind":"screen","title":"Bildschirm","microphone":false,"gamepad":false}],
-  "deskFeatures":["viewmode","viewonly","handover"]}}
+  "deskFeatures":["viewmode","viewonly","handover","text"]}}
 ```
 
 | Field | Needed? | What the server does with it |
@@ -47,7 +47,7 @@ All `evt` except `screen.open`. Server side: `Mat.Desk.Server/DeskRelay.cs` (Ser
 
 | # | Op (dir) | Data (exact keys) | Host must |
 |---|---|---|---|
-| 1 | `desk.hello` (S→H) | `{session, viewer, server, inviteOwner, picture, quality, mode, anonymous?, limit?}` — `inviteOwner` bool (always present, false default), `picture` "tiles"\|"h264", `quality` e.g. "auto", `mode` "view"\|"control", `anonymous` only present when true, `limit` int seconds or null/absent. Record `DeskHello` DeskTypes.cs:286-292; sent DeskRelay.cs:189-200. | If already serving another session → `desk.denied busy`. If locked (3 wrong pw, 30 s) → `desk.denied password`. If `anonymous:true` and host did not advertise `anonymous` → `desk.denied declined`. Else: `inviteOwner:true` (and not anonymous) → skip password, ask the person; otherwise send `desk.auth`. Same session greeting twice → ignore. (DeskHandshake.cs:383-451) |
+| 1 | `desk.hello` (S→H) | `{session, viewer, server, inviteOwner, picture, quality, mode, anonymous?, limit?, text?}` — `inviteOwner` bool (always present, false default), `picture` "tiles"\|"h264", `quality` e.g. "auto", `mode` "view"\|"control", `anonymous` only present when true, `limit` int seconds or null/absent, `text:true` only when the viewer takes texts and the host said `text` (row 9). Record `DeskHello` DeskTypes.cs:286-292; sent DeskRelay.cs:189-200. | If already serving another session → `desk.denied busy`. If locked (3 wrong pw, 30 s) → `desk.denied password`. If `anonymous:true` and host did not advertise `anonymous` → `desk.denied declined`. Else: `inviteOwner:true` (and not anonymous) → skip password, ask the person; otherwise send `desk.auth`. Same session greeting twice → ignore. (DeskHandshake.cs:383-451) |
 | 2 | `desk.auth` (H→S→V) | `{session, passwordRequired:true, attemptsLeft:3}` (`DeskAuth`, DeskTypes.cs:296-299; DeskHandshake.cs:806-807) | Server relays only before decision (DeskRelay.cs:754-760). Not mandatory — server never requires it. |
 | 3 | `desk.password` (V→S→H) | `{session, password}` (server strips everything else; drops >100 chars) DeskRelay.cs:212-221 | Constant-time compare with the 6-char session password (alphabet `ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789`, DeskHandshake.cs:40-56). Wrong: `tries++`; <3 → `desk.auth` with `attemptsLeft = 3 - tries`; ==3 → `desk.denied password`, lock new hellos 30 s. Right → ask person. Ignore password for wrong session/step or >100 chars. (DeskHandshake.cs:453-503) |
 | 4 | `desk.accepted` (H→S) | `{session, mode, until?}` — `mode` "view"\|"control" (host decides; server takes **min(requested, host's)** → host answering "view" forces view), `until` ISO-8601 DateTimeOffset only for limited (anonymous) sessions. DeskTypes.cs:306-309; server DeskRelay.cs:761-769, 679-686. | Send after the person says yes. |
@@ -56,7 +56,10 @@ All `evt` except `screen.open`. Server side: `Mat.Desk.Server/DeskRelay.cs` (Ser
 | 5 | `desk.mode` (H→S) | `{session, mode, reason}`; reasons passed through: `granted`,`revoked`,`declined`,`timeout`,`unsupported` (others → granted/revoked by mode). Only after accepted. DeskRelay.cs:772-785; DeskTypes.cs:342-353 | Answer to `desk.requestControl`, or person takes control back (`view`,`revoked`). |
 | 6 | `desk.requestControl` (S→H) | `{session}`. Only forwarded when session is accepted, mode is view, and host has `viewmode` but not `viewonly` (then the server answers `unsupported` itself). DeskRelay.cs:224-232, 401-424 | View-only host, for a server from before `viewonly`: reply `desk.mode {session, mode:"view", reason:"unsupported"}` (accepted by server, DeskRelay.cs:778). C# behaviour: ask person (60 s timeout → `timeout`, no → `declined`, 10 s pause after no), already control → resend `granted` (DeskHandshake.cs:606-708). |
 | 7 | `desk.bye` (S→H) | `{session}`. Sent when the viewer socket ends (always for quick hosts, after `screen.close` if the screen was open). DeskRelay.cs:295-312 | End question/session; drop state, and the person's permission with it: for this session and for the viewer's next connection (`Bridge.allowed`, `Bridge.approval`). A lost attach connection = bye for every session on it (DeskGate.cs:308-322) – only the permission stays, two minutes for the session: the server can bring it back, see 8. |
-| 8 | `desk.handover` (S→H) | `{session, viewer, mode, screen?}` — `screen` = the data of the viewer's `screen.open`, left out while that is not open. DeskTypes.cs:218-221, 421-425; sent DeskRegistry.cs:509-541 | An **accepted** session moved to this connection: another one with the same token took the socket over (QuickDesk's app → its broadcast extension), or the host is back after a broken one. Only when the hellos of the old AND the new connection said `handover`; a question that is still open does not move. **The server's word opens nothing:** the host goes on only when the person allowed exactly this session on this device (`DeskHandshake.adopt`), else it answers `screen.ended {session, reason:"closed"}` and sends no picture. Going on: no `desk.accepted`, no `res`; with `screen` the host sends `screen.desk.features`, `screen.monitor` and a key picture, `seq` from 1 again. The server keeps the `screen.open` only, not what the viewer changed since with `screen.config`: after a broken connection the host goes on with what it last heard (`QuickDeskHost.wish`), and the broadcast's host, which never heard it, begins as the screen was opened. If the server keeps the changes too one day, its word is the newer one, and `wish` can go. |
+| 8 | `desk.handover` (S→H) | `{session, viewer, mode, screen?, text?}` — `text` as in `desk.hello`, `screen` = the data of the viewer's `screen.open`, left out while that is not open. DeskTypes.cs:218-221, 421-425; sent DeskRegistry.cs:509-541 | An **accepted** session moved to this connection: another one with the same token took the socket over (QuickDesk's app → its broadcast extension), or the host is back after a broken one. Only when the hellos of the old AND the new connection said `handover`; a question that is still open does not move. **The server's word opens nothing:** the host goes on only when the person allowed exactly this session on this device (`DeskHandshake.adopt`), else it answers `screen.ended {session, reason:"closed"}` and sends no picture. Going on: no `desk.accepted`, no `res`; with `screen` the host sends `screen.desk.features`, `screen.monitor` and a key picture, `seq` from 1 again. The server keeps the `screen.open` only, not what the viewer changed since with `screen.config`: after a broken connection the host goes on with what it last heard (`QuickDeskHost.wish`), and the broadcast's host, which never heard it, begins as the screen was opened. If the server keeps the changes too one day, its word is the newer one, and `wish` can go. |
+
+| 9 | `desk.text` (S↔H) | `{session, id, text}` (`DeskText`, DeskTexts.cs). `id` by the sender, `[A-Za-z0-9-]{1,64}`; at most 10 000 UTF-16 units; the server cleans it (`DeskTexts.Clean`: `\n` as line end, no control characters but the tab, no halves of a surrogate pair, no marks that turn the direction of writing). Only in an accepted session, for a host with `text` in its hello and a viewer with `text:true` in `desk.hello` (never an anonymous one); at most 20 a minute in each direction. | From the viewer: clean it once more (`SessionText.clean`), show it to the person and answer (row 10) — a text whose `id` is known already is answered, not shown again. To the viewer: only a text the person sent, and only when the hello or the handover said `text:true`. Never write a text to a log or into a notification. |
+| 10 | `desk.textState` (S↔H) | `{session, id, state, reason?}` (`DeskTextState`): `received` (the receiver has it), or `refused` with `unsupported`, `not_accepted`, `empty`, `too_long`, `too_many` (the server says it, or the receiver). | Without an answer after 10 s (`SessionText.answerTime`) the text did not arrive; sent again it keeps its `id`. A server from before 17 C drops both ops and says nothing. |
 
 Server-to-viewer `desk.mode {reason:"start"}` after accept is synthesised by the server (DeskRelay.cs:702) — the host does not send it.
 
@@ -100,7 +103,7 @@ There is **no touch event type**: phone/tablet viewers translate touch to `m`+`b
 | `screen.tiles` | `{session, seq, key (whole screen), format:"bgrx-zlib", x, y, width, height, screenWidth, screenHeight}` | zlib (RFC 1950) of rows `width*4` bytes BGRX, no gaps (ScreenTiles.cs) | ThixDesk only (DeskScreen.cs:687-694, 970-1000). **The browser viewer has no `screen.tiles` handler** (AgentScreenPage.cs:1356-1625). |
 | `screen.pointer` | `{session, x, y, visible}` (monitor space) ScreenPlugin.cs:1647-1669 | none | optional (a phone has no pointer: omit) |
 | `screen.cursor` | `{session, x, y}` hotspot | PNG | optional |
-| `screen.desk.features` | `DeskSessionFeatures` → `{session, clipboard, files, audio, maxFileBytes, maxFiles, usb, lan}` (+`usbReason`,`lanReason` if non-null) DeskTypes.cs:363; DeskGate.cs:654-668 | none | optional; without it viewers show none of the switches. Minimal: all false/0. |
+| `screen.desk.features` | `DeskSessionFeatures` → `{session, clipboard, files, audio, maxFileBytes, maxFiles, usb, lan, text?}` (+`usbReason`,`lanReason` if non-null; `text` only when true) DeskTypes.cs:363; DeskGate.cs:654-668 | none | optional; without it viewers show none of the switches. Minimal: all false/0. With `text:true` a viewer offers "send text", when the server lists `text` as well. |
 | `screen.ended` | `{session, reason}` — `closed` (person ended / bye), `time_limit` (anonymous limit), `taken` (another viewer took it). Reason format `[a-z_]{1,32}`. ScreenPlugin.cs:325-347, 422-424; DeskRelayTypes.cs:169-178 | none | Ends the viewer (browser closes its socket → server sends `screen.close` + `desk.bye`). This is how a host ends an accepted session itself (C# host sends no desk.* for that, DeskGate.cs:83-104). When its connection goes as well (the end of the broadcast), the word has to be out before the socket closes, also one that was sent off right before (`QuickDeskHost.endSharing`, at most 1 s; the same for `desk.denied`): else the server only sees a connection that broke, and the viewer reads `screen.error` "The connection to the host was lost." |
 | `screen.error` | `{message}` | none | Normally produced by the **server** (failed screen.open, lost host); a host reports open failure as `res.error` instead. |
 | `screen.status` | `{session, state, message?}` state ∈ `unavailable`,`ok`,`nosound`,`switching`,`nocad`,`nopads`,`clipfailed`,`error` | none | optional (e.g. `unavailable` while ReplayKit paused, `ok` when back) AgentScreenPage.cs:1540-1569. QuickDesk: `error` with a message after five pictures in a row that could not be made, `ok` with the next one that could. |
@@ -131,6 +134,7 @@ There is **no touch event type**: phone/tablet viewers translate touch to `m`+`b
 | screen.ack / screen.key / screen.close | required | same |
 | screen.ended | required to end a session from the device | same |
 | screen.input | ignore (server drops it in view anyway) | map `m`/`b`/`w`/`u`/`k`/`r` |
+| `text` in the hello and in `screen.desk.features`, `desk.text`, `desk.textState` | optional: text to and from the person, on a device that shares no clipboard | not needed where the clipboard is shared |
 | screen.desk.features, status, stats, pointer, cursor | optional | — |
 
 **Without `viewmode`:** the server treats the host as "pre-modes": a viewer asking `mode=view` is refused with `desk.denied view_unsupported` (DeskRelay.cs:181-185) and the viewer must reconnect as control; `desk.requestControl` is answered by the server itself with `desk.mode unsupported` (DeskRelay.cs:417-421); lists show `viewMode:false` (DeskRegistry.cs:79; DeskTypes.cs:47-53). The control session then gets input forwarded (host just ignores it).
@@ -144,13 +148,14 @@ There is **no touch event type**: phone/tablet viewers translate touch to `m`+`b
 | `viewmode` | DeskApi.HostFeatureViewMode (DeskApi.cs:80) | viewers may ask "view"; host gets `desk.requestControl` | §4 above |
 | `viewonly` | HostFeatureViewOnly (MatGate#51) | the device can only be watched: the server starts every session in `view`, asks for `view` in `desk.hello`, answers `desk.requestControl` itself; the list says `viewOnly` | the host forces view, §4 above |
 | `handover` | HostFeatureHandover (DeskApi.cs:138, MatGate#58) | an accepted session moves to the next connection of the same registration (`desk.handover`, §2a) | the session ends with the connection it is on |
+| `text` | HostFeatureText (MatGate#86) | `desk.text` and `desk.textState` in both directions (§2a rows 9 and 10); `text:true` in `desk.hello` and `desk.handover` when the viewer takes texts | the server answers the viewer's text `refused unsupported` and drops the host's |
 | `anonymous` | HostFeatureAnonymous (DeskApi.cs:99) | server sends anonymous viewers (`desk.hello anonymous:true, limit`); host must show "ANONYME VERBINDUNG" and end after limit (`screen.ended time_limit`) | `POST /api/desk/anonymous` answers `host_too_old` (DeskAnonymous.cs:76-79); host never sees anonymous |
 | `relay` | HostFeatureRelay (DeskApi.cs:100) | server may send `desk.relay {session, relay, ticket, expires}` (DeskRelayTypes.cs:44) → host opens a second WS at `<relay>/r/{session}` with the ticket and serves that session there; failure → `desk.relayFailed {session, reason}` | sessions always on the attach socket (DeskAnonymous.cs:92) |
 | `permanent` | HostFeaturePermanent (DeskApi.cs:84) | `desk.offerPermanent`/`permit`/`permanentCancel` ↔ `desk.permanentReply`/`permitResult` (install agent) | viewer's offer refused `host_unsupported` (DeskPermanentAccess.cs:73) |
 | `usb` | HostFeatureUsb (DeskApi.cs:112) | USB/IP of the viewer (`screen.usb.*`) | viewers only offer when `screen.desk.features.usb` is true; server would still pass `screen.usb.offer` (ScreenOps.cs:22-23) — ignore it (C# answers `screen.usb.state blocked off`, DeskGate.cs:736-745) |
 | `lan` | HostFeatureLan (DeskApi.cs:125) | step 15 direct PyroWave link (`screen.lan.request/offer/state/stop/use`) | the server still forwards `screen.lan.request` (not gated on the feature, ScreenOps.cs:27, 47); a viewer gives up when nothing answers (DeskTypes.cs:361-362). Ignore it. |
 
-A minimal host that can only be watched sends `["viewmode","viewonly"]`; QuickDesk for iOS sends `["viewmode","viewonly","handover"]` (`QuickDeskHost.deskFeatures`, a test in `ConnectingTests` holds it to this table). Server-side `DeskInfo.features` (screen, h264, viewmode, pcid, lan, invites...) are the *server's* list, not the host's (DeskApi.cs:76).
+A minimal host that can only be watched sends `["viewmode","viewonly"]`; QuickDesk for iOS sends `["viewmode","viewonly","handover","text"]` (`QuickDeskHost.deskFeatures`, a test in `ConnectingTests` holds it to this table). Server-side `DeskInfo.features` (screen, h264, viewmode, pcid, lan, invites...) are the *server's* list, not the host's (DeskApi.cs:76).
 
 Registration (`POST /api/desk/quick`, DeskTypes.cs:23-34): `{name, os, version, invite?, pcKey?, link?}`. `pcKey` (43-char base64url HMAC, PcKey.cs:12) optional — omit for a random short-lived id; invalid → 400 `bad_pckey`, busy → 409 `id_in_use` (retry without key). `expiresIfIdle` = seconds the id lives without connection (C# clamps 10..3600, DeskHost.cs:599).
 
@@ -170,19 +175,20 @@ Registration (`POST /api/desk/quick`, DeskTypes.cs:23-34): `{name, os, version, 
 ## Minimal session trace (view-only phone)
 
 ```
-H→S evt hello {..., plugins:[{id:"screen",kind:"screen",title:"Bildschirm"}], deskFeatures:["viewmode","viewonly","handover"]}
-S→H evt desk.hello {session:"S", viewer:"Max", server:"Support", inviteOwner:false, picture:"h264", quality:"auto", mode:"view"}
+H→S evt hello {..., plugins:[{id:"screen",kind:"screen",title:"Bildschirm"}], deskFeatures:["viewmode","viewonly","handover","text"]}
+S→H evt desk.hello {session:"S", viewer:"Max", server:"Support", inviteOwner:false, picture:"h264", quality:"auto", mode:"view", text:true}
 H→S evt desk.auth {session:"S", passwordRequired:true, attemptsLeft:3}
 S→H evt desk.password {session:"S", password:"Ab3xYz"}
    (ask the person)
 H→S evt desk.accepted {session:"S", mode:"view"}
 S→H req screen.open id=1 {session:"S", picture:"h264", maxWidth:2560, quality:"auto", resolution:"native", fitWidth:0, fitHeight:0, viewOnly:true}
 H→S res screen.open id=1 {session:"S", monitor:0, width:1179, height:2556, monitors:[{index:0,name:"iPhone",width:1179,height:2556,primary:true,left:0,top:0}], input:"ok", audio:false, clipFiles:false, clipImage:false}
-H→S evt screen.desk.features {session:"S", clipboard:false, files:false, audio:false, maxFileBytes:0, maxFiles:0, usb:false, lan:false}
+H→S evt screen.desk.features {session:"S", clipboard:false, files:false, audio:false, maxFileBytes:0, maxFiles:0, usb:false, lan:false, text:true}
 H→S evt screen.monitor {session:"S", monitor:0, width:1179, height:2556, monitorWidth:1179, monitorHeight:2556, monitorName:"iPhone", monitorLeft:0, monitorTop:0, primary:true, monitors:[...], window:"", videoWidth:1178, videoHeight:2556, picture:"h264", modes:[], saved:"1179x2556", resolution:"native", resolutionHeld:"", selfView:false}
 H→S evt screen.video {session:"S", seq:1, key:true, width:1178, height:2556}  + [SPS][PPS][IDR]
 S→H evt screen.ack {session:"S", seq:1}   ... (≤3 unacked)
 S→H evt desk.requestControl {session:"S"} → H→S evt desk.mode {session:"S", mode:"view", reason:"unsupported"}  (only from a server that does not know "viewonly")
+S→H evt desk.text {session:"S", id:"7f3a", text:"https://…"} → H→S evt desk.textState {session:"S", id:"7f3a", state:"received"}   (the same the other way round)
 end by viewer: S→H screen.close {session:"S"}, desk.bye {session:"S"}
 end by phone:  H→S screen.ended {session:"S", reason:"closed"}  (viewer closes → server sends screen.close + desk.bye)
 ```
@@ -190,8 +196,8 @@ end by phone:  H→S screen.ended {session:"S", reason:"closed"}  (viewer closes
 The session moves (iOS: allowed in the app H1, then the person shares the screen and the broadcast extension H2 connects):
 
 ```
-H2→S attach with H1's token, evt hello {..., deskFeatures:[..., "handover"]}   (the server closes H1's socket)
-S→H2 evt desk.handover {session:"S", viewer:"Max", mode:"view", screen:{picture:"h264", maxWidth:2560, quality:"auto", ...}}
+H2→S attach with H1's token, evt hello {..., deskFeatures:[..., "handover", "text"]}   (the server closes H1's socket)
+S→H2 evt desk.handover {session:"S", viewer:"Max", mode:"view", text:true, screen:{picture:"h264", maxWidth:2560, quality:"auto", ...}}
    (did the person allow S on this device? if not: H2→S evt screen.ended {session:"S", reason:"closed"}, and no picture)
 H2→S evt screen.desk.features, screen.monitor, screen.video {session:"S", seq:1, key:true, ...}
 ```

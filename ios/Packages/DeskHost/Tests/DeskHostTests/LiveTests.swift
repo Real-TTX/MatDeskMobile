@@ -60,6 +60,63 @@ final class LiveTests: XCTestCase {
         running.cancel()
         _ = await running.value
     }
+
+    /// Texts both ways with a real supporter (Matgate step 17 C): the host says ID and password, allows whoever comes, sends every text back as "Echo: …" and is done once
+    /// QUICKDESK_LIVE_TEXTS of them came and every answer arrived. Only against a server of one's own: this host lets everybody in.
+    func testTextsGoBothWaysWithARealSupporter() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let address = environment["QUICKDESK_LIVE_SERVER"], let server = URL(string: address), let count = environment["QUICKDESK_LIVE_TEXTS"].flatMap(Int.init) else {
+            throw XCTSkip("QUICKDESK_LIVE_SERVER and QUICKDESK_LIVE_TEXTS are not set")
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let bridge = Bridge(folder: folder)
+        let password = DeskHandshake.newPassword()
+        let config = HostConfig(target: QuickDeskTarget(server: server), deviceName: "QuickDesk Test (CI)", device: "phone", version: "0.1.0-test",
+                                password: password, pcKey: nil, registration: nil, screen: PixelSize(width: 590, height: 1278))
+        let host = QuickDeskHost(config: config, bridge: bridge) { question in
+            print("live question: \(question.viewer)")
+            return true
+        }
+        let done = expectation(description: "every answer arrived")
+        done.expectedFulfillmentCount = count
+        host.textCame = { [weak host] viewer in
+            guard let text = bridge.texts.first else { return }
+            print("live text: \(text.text.count) characters from \(viewer)")
+            host?.say(SessionText(text: "Echo: " + text.text, session: text.session, viewer: text.viewer))
+        }
+        let arrived = Arrived()
+        host.changed = { status in
+            if let sent = status.sent, sent.state == .received, arrived.isNew(sent.id) { done.fulfill() }
+        }
+        let running = Task { await host.run() }
+        let picture = try picture(590, 1278)
+        let screen = Task {
+            var isSaid = false
+            while !Task.isCancelled {
+                if !isSaid, let id = host.status.deskId, host.status.phase == .online {
+                    isSaid = true
+                    print("live desk id: \(id) password: \(password)")
+                    fflush(stdout)
+                }
+                if host.status.viewer != nil { host.submit(picture, orientation: .up) }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+        await fulfillment(of: [done], timeout: 240)
+        XCTAssertEqual(bridge.texts.count, count)
+        // the supporter's page still has to look at the last one
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        screen.cancel()
+        running.cancel()
+        _ = await running.value
+    }
+}
+
+final class Arrived: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ids = Set<String>()
+    func isNew(_ id: String) -> Bool { lock.withLock { ids.insert(id).inserted } }
 }
 
 final class Seen: @unchecked Sendable {

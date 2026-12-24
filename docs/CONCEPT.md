@@ -12,7 +12,7 @@ nennt ID und Kennwort, oder er öffnet den Link seines Supports. Dann bestätigt
 |---|---|---|
 | **QuickDesk iOS** (iPhone, iPad) | `ios/`: SwiftUI-App + Broadcast Upload Extension, Swift-Paket `ios/Packages/DeskHost` | gebaut und bei TestFlight; am 21.12.2026 die erste ganze Sitzung auf einem echten iPhone über desk.matcloud.info (Build 20261221.2208) |
 | **QuickDesk Android** | `android/` | zweiter Schritt (Abschnitt 6) |
-| Kern (Server, Verträge) | Real-TTX/MatGate, `Mat.Remote.Contracts/Desk`, `Mat.Desk.Server` | gemergt (MatGate#51, Übergabe MatGate#58) |
+| Kern (Server, Verträge) | Real-TTX/MatGate, `Mat.Remote.Contracts/Desk`, `Mat.Desk.Server` | gemergt (MatGate#51, Übergabe MatGate#58, Text MatGate#86) |
 
 **Name** (Matthix.Apps `docs/NAMING.md`): Die App heißt wie das Programm auf dem PC **QuickDesk**. Sie ist das Host-Programm des Mat-Produkts MatDesk, also liegt sie im
 Repo `MatDeskMobile` mit `ios/` und `android/`. „QuickDesk iOS“ steht nur ganz unten auf der Seite, bei dem, was anderswo „Über“ heißt: die feste Zeile „Bereitgestellt mit
@@ -89,6 +89,18 @@ Der **Betrachter** auf dem Handy (der Supporter hilft vom iPhone aus) gehört ni
      (`AppModel.expected`, `stillAllowed`). Auch das Ende hat einen Satz: Legt der Supporter auf, sagt die Seite nach 3 Sekunden, wer nicht mehr
      verbunden ist. Endet die Freigabe, ohne dass die Person hier „Freigabe beenden“ getippt hat (rotes Symbol, Sperre), sagt sie auch das (`AppModel.noticeLeaving`,
      `sharingHasEnded`). Hat die Person selbst beendet, steht nichts da: Sie weiß es.
+- **Text statt Zwischenablage** (Matgate Schritt 17 C, seit 24.12.2026). iOS gibt einer App die Zwischenablage nur im Vordergrund, die Extension bekommt sie nicht. Darum geht
+  nichts von selbst, sondern jeder Text ist eine Nachricht, die der andere sieht:
+  - *Vom Supporter:* Die Extension nimmt ihn an, legt ihn in die App-Gruppe (`text-in-<id>.json`, `Bridge.keep`), antwortet `received` und klopft. Ist QuickDesk nicht vorne,
+    bringt eine Mitteilung „*Name* hat Ihnen einen Text geschickt.“ die Person in die App, **ohne** den Text: Den sähe sonst jeder auf dem Sperrbildschirm. Oben auf der Seite
+    steht er dann mit dem Namen, „Kopieren“ und „Löschen“. **Erst der Tipp auf „Kopieren“ legt ihn in die Zwischenablage.** Er steht ohne Trennstriche da, denn er
+    kann eine Adresse sein.
+  - *An den Supporter:* Solange jemand zusieht, steht unter der Karte ein Feld mit „Einsetzen“ (der Knopf von iOS: Er gilt als Erlaubnis, also fragt iOS nicht) und „Senden“. Die App
+    legt den Text in `text-out.json` und klopft, die Extension schickt ihn und schreibt in `status.json`, was daraus wurde. Kommt 10 s lang nichts, sagt die Seite, dass er nicht
+    angekommen ist, und er bleibt im Feld. Noch einmal gesendet behält er seine `id` und steht beim Supporter nur einmal.
+  - *Was bleibt:* Die Texte des letzten Supporters bleiben stehen, bis die Person sie löscht, ein anderer Supporter zugelassen wird, sie den Server wechselt oder zwölf Stunden
+    vergangen sind; höchstens 20. „Beenden“ nimmt einen Text zurück, der noch nicht hinausging. Im Log steht nie, was jemand schreibt.
+  - Das Feld gibt es nur, wenn Server und Betrachter Texte kennen (`text` im `desk.hello` oder `desk.handover`), und nie für einen Betrachter ohne Konto.
 - **Die Frage ist fest:** Titel „Darf jemand Ihren Bildschirm ansehen?“, der Satz mit Name und Server-Adresse, darunter „Bedienen kann er dieses Gerät nicht“.
   **Ablehnen** ist der hervorgehobene Standard-Knopf (immer in MatDesks Lila), Zulassen steht darunter, auf dem quer gehaltenen iPhone daneben. Ein Design ergänzt nur seinen
   `questionNote` unter dem Satz und ändert nichts an der Frage.
@@ -133,9 +145,9 @@ Der Draht ist der des PCs (Matgate `Mat.Desk.Server/Wire/AgentWire.cs`, `agent/M
 |---|---|
 | Anmelden | `POST /api/desk/quick` → `{deskId, attachToken mdq_…, expiresIfIdle}`. 409 `id_in_use` → noch einmal ohne `pcKey`. 403 → endgültig mit dem Wort des Servers. Antwortet etwas anderes als ein MatDesk-Server (404, eine Webseite), ist das auch endgültig – außer der Server kennt dieses Gerät schon: Dann antwortet nur der Proxy davor, und der Host versucht es weiter. |
 | Verbinden | `wss://…/api/desk/attach`, `Authorization: Bearer mdq_…`. 401 → neu anmelden. Ping alle 20 s; kommt 10 s lang nichts zurück, Neuversuch mit wachsender Pause (1 → 15 s). Ebenso, wenn iOS dem Zertifikat nicht traut (`QuickDeskHost.notSecure`): Es kann erneuert werden. |
-| Hello | `plugins: [{id:"screen", kind:"screen"}]`, `deskFeatures: ["viewmode", "viewonly", "handover"]`, `os: "iOS 18.2"`, `platform: "ios-arm64"`; Bool-Felder als echte JSON-Bools |
+| Hello | `plugins: [{id:"screen", kind:"screen"}]`, `deskFeatures: ["viewmode", "viewonly", "handover", "text"]`, `os: "iOS 18.2"`, `platform: "ios-arm64"`; Bool-Felder als echte JSON-Bools |
 | Handshake | `desk.hello` → `desk.auth` / `desk.password` → Frage → `desk.accepted {mode:"view"}` oder `desk.denied`. `desk.requestControl` → `desk.mode {view, unsupported}`. `desk.bye` beendet. |
-| Bild | `screen.open` (req) → res = `screen.ready` (1 Monitor, `input:"ok"`, ohne Mikrofon und Controller; warum, steht in HOST-WIRE.md › 3), `screen.desk.features` (alles aus), `screen.monitor` bei jeder neuen Größe, dann `screen.video` (H.264 Annex B) oder `screen.tiles`. Höchstens 3 Bilder ohne `screen.ack`, nach 3 s ohne Antwort ein Schlüsselbild. Scheitert VideoToolbox, macht ein neuer Encoder das nächste Bild; nach fünf Fehlern in Folge erfährt es der Betrachter (`screen.status`). |
+| Bild | `screen.open` (req) → res = `screen.ready` (1 Monitor, `input:"ok"`, ohne Mikrofon und Controller; warum, steht in HOST-WIRE.md › 3), `screen.desk.features` (alles aus bis auf `text`), `screen.monitor` bei jeder neuen Größe, dann `screen.video` (H.264 Annex B) oder `screen.tiles`. Höchstens 3 Bilder ohne `screen.ack`, nach 3 s ohne Antwort ein Schlüsselbild. Scheitert VideoToolbox, macht ein neuer Encoder das nächste Bild; nach fünf Fehlern in Folge erfährt es der Betrachter (`screen.status`). |
 
 **Was dem Kern fehlte und seit MatGate#51 da ist** (abwärtskompatibel, `DeskApi.Version` bleibt 1):
 
@@ -166,14 +178,15 @@ Drehen und Skalieren übernimmt VideoToolbox (`VTPixelRotationSession`, `VTPixel
   ist, hält die App den Bildschirm an (`AppModel.staysAwake`: in einer Sitzung immer, beim bloßen Warten 10 Minuten). In anderen Apps geht das nicht (`isIdleTimerDisabled`
   gilt nur im Vordergrund); die Karte nennt dafür die Einstellung „Automatische Sperre“. Ist es doch passiert, steht es auf der Seite, wenn die Person zurückkommt (Abschnitt 2,
   Nr. 7).
-- **Zwischenablage:** noch keine (`screen.desk.features`: `clipboard: false`; der Kern lässt in „view“ vom Betrachter keine durch, `ViewOnly.Allowed`). iOS gibt Apps die
-  Zwischenablage nur im Vordergrund, es ginge also nur in QuickDesk selbst auf Knopfdruck.
+- **Zwischenablage:** keine (`screen.desk.features`: `clipboard: false`; der Kern lässt in „view“ vom Betrachter keine durch, `ViewOnly.Allowed`), dafür Texte, die man
+  schickt und kopiert (Abschnitt 2). Bilder und Dateien gehen nicht. Auf einem echten iPhone sind die Texte noch nicht ausprobiert, vor allem die Mitteilung, wenn eine andere
+  App vorne ist.
 - **Mitteilungen anderer Apps** sind im Bild. Die App weist darauf hin.
 - **TestFlight/App Store:** App-IDs, App-Gruppe und TestFlight stehen (21.12.2026, `docs/RELEASE.md`). Offen ist der App Store: Für die Prüfung braucht es einen Hinweis,
   dass nur angesehen wird und die Person jedes Mal gefragt wird.
 - **App-Link am Hauptserver:** Der MatDesk-Server bietet auf seinen Seiten noch keinen Link für iPhone und iPad an (Abschnitt 3).
 - **Datenschutz:** Die App verlinkt matthix.de/matdesk-datenschutz (englisch /matdesk-privacy). Die Seiten nennen bisher nur Windows und macOS; vor dem App Store brauchen sie
-  einen Abschnitt für iPhone und iPad.
+  einen Abschnitt für iPhone und iPad, auch zu den Texten.
 
 ## 6. Android (zweiter Schritt)
 

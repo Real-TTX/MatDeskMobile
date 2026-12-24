@@ -25,7 +25,8 @@ tint), text #7E22CE / #B57BFF (AccentColor).
   only - whoever wants new ones sets `anew` -, and one that fails is replaced for the next picture), `Tiles` (bgrx-zlib), `HostSocket` (URLSessionWebSocketTask, good for
   one connection; whoever made it closes it, else its URLSession stays), `QuickDeskHost` (register → attach → hello → serve, reconnect after 1, 2, 4 … 15 s; `status.problem`
   says what is wrong; `wish` = the picture the viewer last chose, for when a broken connection comes back), `Bridge` (app ↔ extension: JSON in the app group + Darwin
-  notifications; `allowed.json` = the session the person allowed, `approval.json` = one more connection of that viewer for a server that does not move the session).
+  notifications; `allowed.json` = the session the person allowed, `approval.json` = one more connection of that viewer for a server that does not move the session;
+  `text-in-<id>.json` = a text of the supporter, `text-out.json` = the one the person sends), `SessionText` (Matgate step 17 C: `clean`, `refusal`, the limits of `DeskTexts.cs`).
   Port rule: a change of the wire is made in Matgate first; keep names and behaviour of the C# originals.
 - `App/`: `AppModel` (target from the link / master / typed text, registration, config for the extension, status, question, answer; `use(typed:)` takes a pasted link like a
   tapped one and asks an address first who is there, `typed` = what the form says about it; `statusLine` = what the card says about the connection, `refusal` = why there is
@@ -33,7 +34,7 @@ tint), text #7E22CE / #B57BFF (AccentColor).
   Each cause has a sentence of its own that says what to do. `offersOtherAddress` / `offersNewPassword` = never while that would throw a supporter out; `failedStep`,
   `isWaitingInList`, `warnsOfMissedQuestions` = the other decisions of the page, here because tests see the model only; `previous` = where "Cancel" leads back;
   `care` = whether server, password and token are kept, written anew or, after twelve hours without
-  use, forgotten - iOS lets an app rest for days without a new start; asks for notifications when it is connected, not at the first start), `RootView` (one page without a
+  use, forgotten - iOS lets an app rest for days without a new start; asks for notifications when it is connected, not at the first start; `texts`, `draft`, `sending`, `takesText` = the texts of a session), `RootView` (one page without a
   navigation bar: red bar as its top inset, else `StatusBarCover` - up to iOS 18 the text that scrolls stood behind the clock; ID, password and "Bildschirm freigeben" =
   `RPSystemBroadcastPickerView` only with an ID, the FIXED question with default "Ablehnen", design, server line, and what other apps have on a page "Über": that would
   hide the red bar and the question). A supporter without a name is "Someone" (`ViewerName`; the extension has the same rule). Tests give `AppModel` a folder, a
@@ -60,6 +61,8 @@ tint), text #7E22CE / #B57BFF (AccentColor).
   before that. When the sharing ends, the connection goes last: `endSharing` waits for every word to the viewer that is on its way (`tell`, `underWay`), at most a second -
   also for one that `hold` or a tap right before had sent off.
 - Whatever ends the sharing or changes the server calls `Bridge.revoke()`.
+- Texts (docs/CONCEPT.md › 2): nothing reaches the clipboard without the person's tap on "Copy", nothing is read from it but with the system's paste button (`SystemPasteButton`), a text is
+  never in a notification or a log, and the next supporter sees nothing of the one before (`AppModel.meet`). What came is shown with `Text(address:breaks:)`: no hyphens, nothing invisible.
 - English keys in the code, German ("Sie", "Kennwort") in `Resources/de.lproj/Localizable.strings`; the extension has tables of its own (`Broadcast/de.lproj` and `en.lproj`, the
   same keys in both). `node scripts/check-strings.mjs` must say 0 before a commit. The people who read them are no technicians: one sentence, what to do, a button.
 - Text grows with the size the person chose and is never cut (no fixed height, no `lineLimit` for a sentence); whatever is tapped is 44 points high (`tapArea`). The
@@ -72,6 +75,8 @@ tint), text #7E22CE / #B57BFF (AccentColor).
 ```bash
 scripts/mac.sh package                                           # swift test of DeskHost
 QUICKDESK_LIVE_SERVER=https://desk.matcloud.info scripts/mac.sh package   # + register/attach live
+QUICKDESK_LIVE_SERVER=http://127.0.0.1:7093 QUICKDESK_LIVE_TEXTS=3 …      # + LiveTests.testTextsGoBothWaysWithARealSupporter: says ID and password, lets EVERYBODY in and sends
+                                                                 #   each text back (a test server through `ssh -R`; `swift test` holds its output back: xcrun xctest shows the ID at once)
 scripts/mac.sh test                                              # app unit tests in the simulator
 scripts/mac.sh screenshots                                       # every state as a picture (then fetch-screenshots → build/screenshots); an iPad:
 SIM_UDID=<an iPad> SCREENSHOT_CLASS=IPadScreenshotTests scripts/mac.sh screenshots
