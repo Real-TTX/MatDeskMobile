@@ -69,6 +69,25 @@
 "%@ is no longer connected." = "%@ ist nicht mehr verbunden.";
 "Sharing has ended. That also happens when the screen locks." = "Die Freigabe ist beendet. Das passiert auch, wenn sich der Bildschirm sperrt.";
 
+/* Texts between the supporter and the person */
+"%@ has sent you a text. Tap here to read it." = "%@ hat Ihnen einen Text geschickt. Tippen Sie hier, um ihn zu lesen.";
+"%@ has sent you a text." = "%@ hat Ihnen einen Text geschickt.";
+"Text from %@" = "Text von %@";
+"Text from your support" = "Text von Ihrem Support";
+"Show all" = "Alles anzeigen";
+"Copy" = "Kopieren";
+"Copied" = "Kopiert";
+"Delete" = "Löschen";
+"Send %@ a text" = "Text an %@ senden";
+"Send your support a text" = "Text an Ihren Support senden";
+"An address or an error message" = "Adresse oder Fehlermeldung";
+"Send" = "Senden";
+"Sending …" = "Wird gesendet …";
+"The text has arrived." = "Der Text ist angekommen.";
+"The text has not arrived. Tap “Send” again." = "Der Text ist nicht angekommen. Tippen Sie noch einmal auf „Senden“.";
+"Those were too many texts at once. Wait a minute, then tap “Send” again." = "Das waren zu viele Texte auf einmal. Warten Sie eine Minute und tippen Sie dann noch einmal auf „Senden“.";
+"This text is too long. You can send up to %lld characters." = "Dieser Text ist zu lang. Sie können höchstens %lld Zeichen senden.";
+
 /* The question (fixed) */
 "%@ wants to view your screen. Tap here to answer." = "%@ möchte Ihren Bildschirm ansehen. Tippen Sie hier, um zu antworten.";
 "Allow someone to view your screen?" = "Darf jemand Ihren Bildschirm ansehen?";
@@ -88,7 +107,7 @@
 "calls itself “%@”" = "nennt sich „%@“";
 "Other address" = "Andere Adresse";
 "Provided with MatDesk" = "Bereitgestellt mit MatDesk";
-"No advertising, no tracking, no analytics. Only those you allow see your screen. The picture goes through the server QuickDesk is connected to." = "Keine Werbung, kein Tracking, keine Analyse. Ihren Bildschirm sieht nur, wem Sie es erlauben. Das Bild läuft über den Server, mit dem QuickDesk verbunden ist.";
+"No advertising, no tracking, no analytics. Only those you allow see your screen. The picture and the texts go through the server QuickDesk is connected to." = "Keine Werbung, kein Tracking, keine Analyse. Ihren Bildschirm sieht nur, wem Sie es erlauben. Das Bild und die Texte laufen über den Server, mit dem QuickDesk verbunden ist.";
 "Privacy policy" = "Datenschutzerklärung";
 "Help and support" = "Hilfe und Support";
 "Imprint" = "Impressum";

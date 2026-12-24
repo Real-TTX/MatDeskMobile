@@ -484,6 +484,33 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.problem)
     }
 
+    /// The person allowed Anna and has not shared the screen yet: the app's own host takes her text. In another app a notification says so, without the text (Matgate step 17 C).
+    func testATextBeforeTheScreenIsShared() async throws {
+        let server = try await serve()
+        let model = try await asked(by: server)
+        answer(model, true)
+        try await until("the yes") { server.ops.contains("desk.accepted") }
+        server.write("session-1", "https://example.com/vpn")
+        try await until("the text") { !model.texts.isEmpty }
+        XCTAssertEqual(model.texts.first?.viewer, "Anna")
+        XCTAssertNil(shown[AppModel.textIsThere], "QuickDesk is in front and shows it")
+        XCTAssertFalse(model.takesText, "first the screen is shared")
+        try await until("the answer") { server.ops.contains("desk.textState") }
+        if let text = model.texts.first { model.putAway(text) }
+        model.scene(active: false)
+        server.leave("session-1")
+        try await until("the end") { bridge.allowed == nil }
+        server.ask("session-2", viewer: "Anna")
+        try await until("the question") { model.question != nil }
+        answer(model, true)
+        try await until("the second yes") { server.ops.filter { $0 == "desk.accepted" }.count == 2 }
+        server.write("session-2", "secret")
+        try await until("the notification") { shown[AppModel.textIsThere] != nil }
+        XCTAssertFalse(try XCTUnwrap(shown[AppModel.textIsThere]).contains("secret"))
+        model.scene(active: true)
+        XCTAssertNil(shown[AppModel.textIsThere])
+    }
+
     // ---- what the card says about the connection ----
 
     /// A link whose server is gone, a website answers there: the person hears it, instead of waiting for ever.
@@ -1386,6 +1413,8 @@ private final class SmallDeskServer: @unchecked Sendable {
     func ask(_ session: String, viewer: String) {
         say(.event("desk.hello", ["session": session, "viewer": viewer, "server": "Support", "inviteOwner": true]))
     }
+
+    func write(_ session: String, _ text: String) { say(.event("desk.text", ["session": session, "id": "t1", "text": text])) }
 
     /// The supporter hangs up.
     func leave(_ session: String) { say(.event("desk.bye", ["session": session])) }

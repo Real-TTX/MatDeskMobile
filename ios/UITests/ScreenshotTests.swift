@@ -38,6 +38,10 @@ final class ScreenshotTests: XCTestCase {
         ("25-refused-while-sharing", "refused", ["Freigabe beenden"], "Andere Adresse"),
         ("26-allowed-lost", "allowed-lost", ["Die Verbindung ist abgebrochen"], "Andere Adresse"),
         ("27-supporter-left", "supporter-left", ["Anna Berger ist nicht mehr verbunden", "Die Freigabe läuft"], "Andere Adresse"),
+        ("34-text", "text", ["Text von Anna Berger", "https://hilfe.example.com/vpn", "Kopieren", "Text an Anna Berger senden", "Senden"], nil),
+        ("35-text-long", "text-long", ["Alles anzeigen", "Kopieren"], "Senden"),
+        ("36-text-sent", "text-sent", ["Der Text ist angekommen"], "Kopieren"),
+        ("37-text-failed", "text-failed", ["Der Text ist nicht angekommen"], nil),
         ("28-sharing-ended", "sharing-ended", ["Die Freigabe ist beendet", "Bildschirm freigeben"], nil),
     ]
 
@@ -140,7 +144,8 @@ final class ScreenshotTests: XCTestCase {
 
     /// The largest text, and the device on its side: nothing is cut, and the question keeps its two buttons in sight.
     func test5LargeAndAcross() {
-        for (state, there) in [("address", "MatDesk-Server verwenden"), ("ready", "Bildschirm freigeben"), ("watched", "sieht Ihren Bildschirm"), ("blocked", "Zugang gesperrt")] {
+        for (state, there) in [("address", "MatDesk-Server verwenden"), ("ready", "Bildschirm freigeben"), ("watched", "sieht Ihren Bildschirm"), ("blocked", "Zugang gesperrt"),
+                               ("text", "Text von Anna Berger"), ("text-failed", "nicht angekommen")] {
             let app = launch(state, largest: true)
             expect(text(app, there), app, "40-largest-" + state)
             expectTappable(app, "40-largest-" + state)
@@ -149,12 +154,14 @@ final class ScreenshotTests: XCTestCase {
             app.swipeUp()
             sleep(1)
             shot(app, "41-largest-" + state + "-below")
-            guard state == "ready" else { continue }
-            let share = app.buttons["Bildschirm freigeben"]
-            for _ in 0..<6 where !share.isHittable { app.swipeUp() }
-            XCTAssertTrue(share.isHittable)
+            guard let below = ["ready": "Bildschirm freigeben", "text": "Kopieren", "text-failed": "Senden"][state] else { continue }
+            // two texts are two "Copy" buttons, and the upper one is already behind the red bar: the lowest counts
+            let all = app.buttons.matching(identifier: below)
+            let button = all.element(boundBy: max(0, all.count - 1))
+            for _ in 0..<8 where !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.isHittable, state)
             sleep(1)
-            shot(app, "41-largest-ready-share")
+            shot(app, "41-largest-" + state + (state == "ready" ? "-share" : "-button"))
         }
         for largest in [false, true] {
             let app = launch("question", largest: largest)

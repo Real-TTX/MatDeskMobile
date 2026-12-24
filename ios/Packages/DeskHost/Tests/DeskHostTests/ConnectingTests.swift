@@ -201,7 +201,7 @@ final class ConnectingTests: XCTestCase {
     /// docs/HOST-WIRE.md › 5 lists them, and the server reads every word: without "viewonly" it offers control, without "handover" the session ends when the broadcast
     /// takes over. A change here is a change of the wire.
     func testTheHelloSaysWhatThisHostCan() {
-        XCTAssertEqual(QuickDeskHost.deskFeatures, ["viewmode", "viewonly", "handover"])
+        XCTAssertEqual(QuickDeskHost.deskFeatures, ["viewmode", "viewonly", "handover", "text"])
         let host = QuickDeskHost(config: configuration(QuickDeskTarget.masterURL)) { _ in false }
         XCTAssertEqual(host.hello().data?["deskFeatures"] as? [String], QuickDeskHost.deskFeatures)
     }

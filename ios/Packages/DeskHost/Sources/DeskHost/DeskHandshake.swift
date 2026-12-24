@@ -52,6 +52,8 @@ public final class DeskHandshake: @unchecked Sendable {
     private var lockedUntil: Date?
     private var question: DeskQuestion?
     private var acceptedViewer: String?
+    /// The viewer of this session said that it takes texts (Matgate step 17 C).
+    private var viewerTakesText = false
     private var asking: Task<Void, Never>?
     /// Counts the questions: an answer is for the one it was given to, not for a later one (which could even have the same session id).
     private var questions = 0
@@ -83,6 +85,14 @@ public final class DeskHandshake: @unchecked Sendable {
 
     /// The session the screen may be shown to (accepted), or nil.
     public var acceptedSession: String? { lock.withLock { step == .accepted ? session : nil } }
+
+    /// The accepted session whose viewer takes texts, with that viewer; nil when there is none.
+    public var textSession: (session: String, viewer: String)? {
+        lock.withLock {
+            guard step == .accepted, viewerTakesText, let session else { return nil }
+            return (session, acceptedViewer ?? "?")
+        }
+    }
 
     public static func isSession(_ id: String?) -> Bool {
         guard let id, (8...64).contains(id.count) else { return false }
@@ -117,6 +127,7 @@ public final class DeskHandshake: @unchecked Sendable {
             if frame.bool("anonymous") { return .declined }
             session = id
             wrong = 0
+            viewerTakesText = frame.bool("text")
             let viewer = QuickDeskTarget.cleanName(frame.text("viewer")) ?? "?"
             let server = QuickDeskTarget.cleanName(frame.text("server")) ?? ""
             let asked = DeskQuestion(session: id, viewer: viewer, server: server, address: address, invited: frame.bool("inviteOwner"), askedAt: now)
@@ -224,13 +235,14 @@ public final class DeskHandshake: @unchecked Sendable {
     /// desk.handover (Matgate step 17 B): the server says a session of this registration was accepted before, on the other host of this device or on this one before its
     /// connection broke, and moved here. It goes on without asking again only when the person allowed exactly this session on this device - the server's word alone opens
     /// nothing. False: not allowed (any more), and nothing changed.
-    public func adopt(session id: String) -> Bool {
+    public func adopt(session id: String, takesText: Bool = false) -> Bool {
         let (adopted, open): (Bool, Task<Void, Never>?) = lock.withLock {
             guard DeskHandshake.isSession(id), let bridge, let allowed = bridge.allowed, allowed.covers(id, now: clock()) else { return (false, nil) }
             let open = clearLocked()
             session = id
             step = .accepted
             acceptedViewer = allowed.viewer
+            viewerTakesText = takesText
             // a server that moves the session needs no second way in for its viewer
             bridge.approval = nil
             return (true, open)
@@ -306,6 +318,7 @@ public final class DeskHandshake: @unchecked Sendable {
         step = .idle
         question = nil
         acceptedViewer = nil
+        viewerTakesText = false
         wrong = 0
         return open
     }
