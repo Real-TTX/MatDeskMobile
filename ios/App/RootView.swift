@@ -47,6 +47,8 @@ private extension View {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    /// When the newest text came that VoiceOver has heard of.
+    @State private var lastText = Date.distantPast
 
     var body: some View {
         ScrollViewReader { reader in
@@ -54,6 +56,14 @@ struct RootView: View {
                 guard let problem = model.problem else { return }
                 announce(problem, important: true)
                 withAnimation { reader.scrollTo(RootView.top, anchor: .top) }
+            }
+            .onChange(of: model.texts.first?.id) { _, new in
+                // a new one, not the one below the newest that was put away
+                guard let text = model.texts.first(where: { $0.id == new }), text.at > lastText else { return }
+                lastText = text.at
+                announce(String(localized: "\(ViewerName.shown(text.viewer)) has sent you a text."), important: true)
+                // not away from under the fingers of somebody who is writing
+                if model.draft.isEmpty { withAnimation { reader.scrollTo(RootView.top, anchor: .top) } }
             }
         }
         .onChange(of: model.refusal) { if let refusal = model.refusal { announce(refusal, important: true) } }
@@ -74,6 +84,7 @@ struct RootView: View {
                 if let problem = model.problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout)
                 }
+                ForEach(model.texts) { ReceivedText(text: $0) }
                 switch model.phase {
                 case .needAddress:
                     AddressForm()
@@ -81,6 +92,7 @@ struct RootView: View {
                     ProgressView("Connecting to the server …").frame(maxWidth: .infinity)
                 case .ready, .sharing:
                     ShareCard()
+                    if model.takesText, let viewer = model.viewer { SendTextForm(viewer: viewer) }
                 case .failed:
                     if let refusal = model.refusal { Label(refusal, systemImage: "exclamationmark.triangle.fill").foregroundStyle(MatTheme.errorText) }
                     switch model.failedStep {
@@ -98,6 +110,8 @@ struct RootView: View {
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        // the field for a text to the supporter has no key that ends it: Return begins a new line there
+        .scrollDismissesKeyboard(.interactively)
         // at the edge of the screen, whatever scrolls below it
         .safeAreaInset(edge: .top, spacing: 0) {
             if let viewer = model.viewer { SessionBar(viewer: viewer) { model.endSession() } } else { StatusBarCover() }
@@ -375,6 +389,170 @@ struct ShareCard: View {
     private var statusLine: String {
         if let viewer = model.viewer { return String(localized: "\(ViewerName.shown(viewer)) is viewing your screen") }
         return model.statusLine
+    }
+}
+
+/// A text of the supporter. It is only shown: into the clipboard it comes with a tap on "Copy".
+struct ReceivedText: View {
+    let text: SessionText
+    @EnvironmentObject private var model: AppModel
+    @State private var isCopied = false
+    @State private var showsAll = false
+
+    /// So much of a long one is shown at first: "Copy" stays in sight.
+    static let firstLines = 10
+
+    static func isLong(_ text: String) -> Bool { text.count > 600 || text.split(separator: "\n", omittingEmptySubsequences: false).count > firstLines }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Group {
+                if let name = ViewerName.known(text.viewer) { Text("Text from \(name)") } else { Text("Text from your support") }
+            }
+            .font(.headline)
+            // never hyphenated, and nothing invisible in it: it may be an address or a key, and a person can select a part of it
+            Text(address: text.text, breaks: false)
+                .textSelection(.enabled)
+                .lineLimit(Self.isLong(text.text) && !showsAll ? Self.firstLines : nil)
+                .accessibilityIdentifier("received-text")
+            if Self.isLong(text.text), !showsAll {
+                Button { showsAll = true } label: { Text("Show all").font(.callout).tapArea() }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { buttons }
+                VStack(alignment: .leading, spacing: 10) { buttons }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button {
+            model.copy(text)
+            isCopied = true
+            announce(String(localized: "Copied"))
+        } label: {
+            Label(isCopied ? "Copied" : "Copy", systemImage: isCopied ? "checkmark" : "doc.on.doc").tapAreaInBorder()
+        }
+        .buttonStyle(.bordered)
+        .task(id: isCopied) {
+            guard isCopied else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            isCopied = false
+        }
+        Button { withAnimation { model.putAway(text) } } label: { Text("Delete").tapAreaInBorder() }
+            .buttonStyle(.bordered)
+            .tint(.secondary)
+    }
+}
+
+/// A text to the supporter: typed, or pasted with the system's own button - QuickDesk reads the clipboard in no other way.
+struct SendTextForm: View {
+    let viewer: String
+    @EnvironmentObject private var model: AppModel
+    @FocusState private var isTyping: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Group {
+                if let name = ViewerName.known(viewer) { Text("Send \(name) a text") } else { Text("Send your support a text") }
+            }
+            .font(.headline)
+            TextField("An address or an error message", text: $model.draft, axis: .vertical)
+                .lineLimit(1...8)
+                .textFieldStyle(.roundedBorder)
+                .focused($isTyping)
+                .accessibilityIdentifier("draft")
+                // as the address: a finger that lands just beside the field counts too
+                .frame(minHeight: 44)
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture { isTyping = true }.accessibilityHidden(true) }
+            if let line = model.sendLine {
+                HStack(spacing: 8) {
+                    if model.sending?.state == .underWay { ProgressView() }
+                    Text(verbatim: line.text)
+                }
+                .font(.footnote)
+                .foregroundStyle(line.isProblem ? MatTheme.errorText : Color.secondary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { buttons }
+                VStack(alignment: .leading, spacing: 10) { buttons }
+            }
+        }
+        .onChange(of: model.sendLine?.text) { if let line = model.sendLine { announce(line.text) } }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        SystemPasteButton { model.paste($0) }.fixedSize()
+        Button {
+            isTyping = false
+            model.sendText()
+        } label: {
+            Text("Send").tapAreaInBorder()
+        }
+        .buttonStyle(.bordered)
+        .disabled(!model.canSend)
+    }
+}
+
+/// "Einsetzen", the system's own button: a tap on it is the permission to read the clipboard, so iOS asks nothing. SwiftUI's `PasteButton` stays 34 points high whatever it is told.
+struct SystemPasteButton: UIViewRepresentable {
+    let paste: @MainActor (String) -> Void
+
+    func makeUIView(context: Context) -> SystemPasteView { SystemPasteView() }
+    func updateUIView(_ uiView: SystemPasteView, context: Context) { uiView.onPaste = paste }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: SystemPasteView, context: Context) -> CGSize? { uiView.size }
+}
+
+final class SystemPasteView: UIView {
+    var onPaste: (@MainActor (String) -> Void)?
+    let control: UIPasteControl
+
+    init() {
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconAndLabel
+        configuration.cornerStyle = .capsule
+        configuration.baseBackgroundColor = UIColor(DeskColors.fill)
+        configuration.baseForegroundColor = .white
+        control = UIPasteControl(configuration: configuration)
+        super.init(frame: .zero)
+        let accepted = UIPasteConfiguration(forAccepting: NSString.self)
+        accepted.addTypeIdentifiers(forAccepting: NSURL.self)
+        pasteConfiguration = accepted
+        control.target = self
+        addSubview(control)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    var size: CGSize {
+        let own = control.intrinsicContentSize
+        return CGSize(width: max(44, own.width), height: max(44, own.height))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        control.frame = bounds
+    }
+
+    override func paste(itemProviders: [NSItemProvider]) {
+        Task { @MainActor in
+            var texts: [String] = []
+            for provider in itemProviders { if let text = await Self.text(of: provider) { texts.append(text) } }
+            if !texts.isEmpty { onPaste?(texts.joined(separator: "\n")) }
+        }
+    }
+
+    /// The text of what was copied; of a link that is nothing else, its address.
+    private static func text(of provider: NSItemProvider) async -> String? {
+        if provider.canLoadObject(ofClass: String.self) {
+            return await withCheckedContinuation { done in _ = provider.loadObject(ofClass: String.self) { text, _ in done.resume(returning: text) } }
+        }
+        guard provider.canLoadObject(ofClass: URL.self) else { return nil }
+        return await withCheckedContinuation { done in _ = provider.loadObject(ofClass: URL.self) { url, _ in done.resume(returning: url?.absoluteString) } }
     }
 }
 
@@ -682,7 +860,7 @@ struct AboutBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Provided with MatDesk").fontWeight(.semibold)
-            Text("No advertising, no tracking, no analytics. Only those you allow see your screen. The picture goes through the server QuickDesk is connected to.")
+            Text("No advertising, no tracking, no analytics. Only those you allow see your screen. The picture and the texts go through the server QuickDesk is connected to.")
                 .foregroundStyle(.secondary)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 20) { links }

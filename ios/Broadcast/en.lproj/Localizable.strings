@@ -5,4 +5,5 @@
 "The server has refused the connection. Open QuickDesk to see why." = "The server has refused the connection. Open QuickDesk to see why.";
 "%@ wants to view your screen. Tap here to answer." = "%@ wants to view your screen. Tap here to answer.";
 "%@ is now viewing your screen." = "%@ is now viewing your screen.";
+"%@ has sent you a text. Tap here to read it." = "%@ has sent you a text. Tap here to read it.";
 "Someone" = "Someone";

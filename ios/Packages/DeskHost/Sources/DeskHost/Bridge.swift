@@ -49,11 +49,15 @@ public struct HostStatus: Codable, Equatable, Sendable {
     /// Who watches, since when (the red bar).
     public var viewer: String?
     public var since: Date?
+    /// Whoever watches takes texts of the person (Matgate step 17 C). Nil: no.
+    public var takesText: Bool?
+    /// The person's last text, and whether it arrived.
+    public var sent: SentText?
     /// Refreshed every few seconds while the extension lives: an older one means it was ended without a word (the system stopped the broadcast).
     public var heartbeat: Date
 
     public init(phase: Phase, problem: String? = nil, deskId: String? = nil, registration: QuickRegistration? = nil, question: DeskQuestion? = nil,
-                viewer: String? = nil, since: Date? = nil, heartbeat: Date = Date()) {
+                viewer: String? = nil, since: Date? = nil, takesText: Bool? = nil, sent: SentText? = nil, heartbeat: Date = Date()) {
         self.phase = phase
         self.problem = problem
         self.deskId = deskId
@@ -61,6 +65,8 @@ public struct HostStatus: Codable, Equatable, Sendable {
         self.question = question
         self.viewer = viewer
         self.since = since
+        self.takesText = takesText
+        self.sent = sent
         self.heartbeat = heartbeat
     }
 
@@ -157,6 +163,8 @@ public final class Bridge: @unchecked Sendable {
         case endSession = "info.schmoldt.quickdesk.end-session"
         /// The person stops sharing altogether: the extension ends the broadcast.
         case stop = "info.schmoldt.quickdesk.stop"
+        /// The person sends the supporter a text (Bridge.outgoing).
+        case sendText = "info.schmoldt.quickdesk.send-text"
     }
 
     public let folder: URL
@@ -215,11 +223,60 @@ public final class Bridge: @unchecked Sendable {
         return given
     }
 
-    /// Nobody may watch any more: the allowed session, the viewer's next connection and an answer still on its way are void.
+    /// Nobody may watch any more: the allowed session, the viewer's next connection, an answer and a text still on their way are void.
     public func revoke() {
         allowed = nil
         approval = nil
         answer = nil
+        outgoing = nil
+    }
+
+    // ---- texts (Matgate step 17 C) ----
+
+    /// A text of the person on its way to the extension, whose host sends it.
+    public var outgoing: SessionText? {
+        get { read("text-out.json") }
+        set { write(newValue, "text-out.json") }
+    }
+
+    public func takeOutgoing() -> SessionText? {
+        let given = outgoing
+        outgoing = nil
+        return given
+    }
+
+    private static let textPrefix = "text-in-"
+
+    /// Keeps a text of the supporter until the person puts it away. Each has a file of its own: the host writes and the app deletes, and neither undoes the other's work.
+    /// False when it could not be written: then it has not arrived.
+    public func keep(_ text: SessionText) -> Bool {
+        guard SessionText.isId(text.id), write(text, Bridge.textPrefix + text.id + ".json") else { return false }
+        for old in texts.dropFirst(SessionText.kept) { removeText(old.id) }
+        return true
+    }
+
+    /// The supporter's texts, the newest first. Those of the last use of QuickDesk are gone (HostConfig.lasts).
+    public var texts: [SessionText] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let all: [SessionText] = names.filter { $0.hasPrefix(Bridge.textPrefix) }.compactMap { name in
+            guard let text: SessionText = read(name) else { return nil }
+            guard abs(text.at.timeIntervalSinceNow) < HostConfig.lasts else {
+                _ = remove(name)
+                return nil
+            }
+            return text
+        }
+        return all.sorted { ($0.at, $0.id) > ($1.at, $1.id) }
+    }
+
+    public func removeText(_ id: String) {
+        guard SessionText.isId(id) else { return }
+        _ = remove(Bridge.textPrefix + id + ".json")
+    }
+
+    /// Nothing one support wrote stays for the next one, who sees the page.
+    public func forgetTexts(except viewer: String? = nil) {
+        for text in texts where viewer == nil || text.viewer != viewer { removeText(text.id) }
     }
 
     /// Says that the allowed session still runs - in the file that is there, never in a new one: the app may have taken the permission away a moment ago, and a file
@@ -254,16 +311,24 @@ public final class Bridge: @unchecked Sendable {
         return try? decoder.decode(Value.self, from: data)
     }
 
-    private func write<Value: Encodable>(_ value: Value?, _ name: String) {
-        guard let value else { _ = remove(name); return }
+    /// False when it could not be written.
+    @discardableResult
+    private func write<Value: Encodable>(_ value: Value?, _ name: String) -> Bool {
+        guard let value else { return remove(name) }
         let url = folder.appendingPathComponent(name)
-        guard let data = Bridge.encoded(value) else { return }
+        guard let data = Bridge.encoded(value) else { return false }
         // the file is only readable while the device is unlocked or was unlocked once since it started (the extension runs while the person uses the phone)
         #if os(iOS)
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         #else
-        try? data.write(to: url, options: .atomic)
+        let options: Data.WritingOptions = .atomic
         #endif
+        do {
+            try data.write(to: url, options: options)
+            return true
+        } catch {
+            return false
+        }
     }
 
     // ---- Darwin notifications: a knock without content, across the app and the extension ----

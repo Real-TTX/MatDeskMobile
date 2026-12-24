@@ -64,9 +64,10 @@ public final class ScreenStream: @unchecked Sendable {
         ]
     }
 
-    /// What the session allows besides the picture: nothing (DeskSessionFeatures).
+    /// What the session allows besides the picture (DeskSessionFeatures): texts, and nothing else. No clipboard: iOS gives an app that one only in the foreground.
     public var features: AgentFrame {
-        .event("screen.desk.features", ["session": session, "clipboard": false, "files": false, "audio": false, "maxFileBytes": 0, "maxFiles": 0, "usb": false, "lan": false])
+        .event("screen.desk.features", ["session": session, "clipboard": false, "files": false, "audio": false, "maxFileBytes": 0, "maxFiles": 0, "usb": false, "lan": false,
+                                        "text": true])
     }
 
     static func monitor(_ screen: PixelSize, name: String) -> [String: Any] {

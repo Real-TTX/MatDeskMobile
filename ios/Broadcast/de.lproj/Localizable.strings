@@ -5,4 +5,5 @@
 "The server has refused the connection. Open QuickDesk to see why." = "Der Server hat die Verbindung abgelehnt. Öffnen Sie QuickDesk, dort steht der Grund.";
 "%@ wants to view your screen. Tap here to answer." = "%@ möchte Ihren Bildschirm ansehen. Tippen Sie hier, um zu antworten.";
 "%@ is now viewing your screen." = "%@ sieht jetzt Ihren Bildschirm.";
+"%@ has sent you a text. Tap here to read it." = "%@ hat Ihnen einen Text geschickt. Tippen Sie hier, um ihn zu lesen.";
 "Someone" = "Jemand";
