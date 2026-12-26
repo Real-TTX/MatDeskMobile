@@ -10,8 +10,8 @@ The account, the team key and `~/.appstoreconnect/matmobile.env` on the Mac mini
 - The app in App Store Connect: [QuickDesk](https://appstoreconnect.apple.com/apps/6850226892/testflight), Apple ID 6850226892, bundle ID
   `info.schmoldt.quickdesk`, primary language German, SKU `quickdesk-ios`, and the internal test group "Intern" (all builds) with the account
   holder – without a group nobody sees the builds.
-- For the App Store: see the last section. The pages the app links to (matthix.de/matdesk-datenschutz and /matdesk-privacy) speak
-  only of Windows and macOS so far: they need a section for iPhone and iPad first.
+- For the App Store: see the last section. The pages the app links to (matthix.de/matdesk-datenschutz and /matdesk-privacy) have a section about iPhone and iPad
+  (`#iphone`) since 26.12.2026.
 
 The supporter app **MatDesk** for iOS is registered the same way: App ID `info.schmoldt.matdesk` with `group.info.schmoldt.matdesk`, App Store
 Connect "MatDesk – Fernwartung" ("MatDesk" alone is taken in the store; the home screen still says MatDesk), Apple ID 6850227185, SKU `matdesk-ios`,
