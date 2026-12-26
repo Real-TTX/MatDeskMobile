@@ -10,8 +10,7 @@ The account, the team key and `~/.appstoreconnect/matmobile.env` on the Mac mini
 - The app in App Store Connect: [QuickDesk](https://appstoreconnect.apple.com/apps/6850226892/testflight), Apple ID 6850226892, bundle ID
   `info.schmoldt.quickdesk`, primary language German, SKU `quickdesk-ios`, and the internal test group "Intern" (all builds) with the account
   holder – without a group nobody sees the builds.
-- Later, for the App Store: a note for App Review that QuickDesk only lets a supporter WATCH (ReplayKit, started by the person, a question before every
-  session, a red bar while it runs) and a test server with an ID they can try. The pages the app links to (matthix.de/matdesk-datenschutz and /matdesk-privacy) speak
+- For the App Store: see the last section. The pages the app links to (matthix.de/matdesk-datenschutz and /matdesk-privacy) speak
   only of Windows and macOS so far: they need a section for iPhone and iPad first.
 
 The supporter app **MatDesk** for iOS is registered the same way: App ID `info.schmoldt.matdesk` with `group.info.schmoldt.matdesk`, App Store
@@ -29,3 +28,22 @@ Both begin with `scripts/check-release.sh QUICKDESK_` (it runs on the PC, too): 
 the `PrivacyInfo.xcprivacy` of its bundle. Before them: `package`, `test` and a look at the pictures of `screenshots` (CLAUDE.md).
 
 The build number is the UTC time (`20261221.930`); App Store Connect needs 5–15 minutes before the build shows in TestFlight.
+
+## The App Store
+
+The texts, the pictures and the account for App Review stand in App Store Connect as a **draft** of version 1.0. Submitting is a step of its own, on the word of the owner.
+
+| | |
+|---|---|
+| `store/texts.mjs` | name, subtitle, promotional text, keywords, description, the headings of the pictures, the categories and the notes for App Review – German (primary, "Sie") and English (UK). `node store/texts.mjs` checks Apple's limits and prints them. A change is made here first |
+| `ios/scripts/store-shots.sh` | `build`, then `shoot de` and `shoot en`: the raw pictures, `UITests/StoreScreenshotTests` on simulators of their own, with the made-up states of `AppModel.demo` (no server) |
+| `store/render.mjs` | puts the headings above the raw pictures from `ios/build/store` (Playwright's headless shell) |
+| `store/shots/<language>/` | the pictures as they are uploaded: `iphone63-*` (1206 × 2622) and `ipad13-*` (2752 × 2064); Apple fits them to the other devices |
+| `Development/Tools/DemoServers` | the demo server `demo-quickdesk.schmoldt.it`, its account for the reviewers and `asc-draft.sh quickdesk texts,review,pictures` (enters the draft) |
+
+- The reviewers play both sides: QuickDesk on the device, the supporter in a browser on a computer. The steps are in `common.reviewNotes`; they were walked through with the
+  app's own host (`LiveTests.testTextsGoBothWaysWithARealSupporter`) on 26.12.2026. The broadcast itself needs a device: ReplayKit does not run in the simulator.
+- Privacy policy and support: pages of the maker, each language its own (`urls` in `store/texts.mjs`): `https://matthix.de/matdesk-datenschutz#iphone` and `https://matthix.de/matdesk#iphone`, in English `https://matthix.de/matdesk-privacy#iphone` and
+  `https://matthix.de/matdesk-en#iphone`.
+- Still to be answered by the owner before a submission: the age rating, App Privacy, the content rights, price and countries; the trader status of the EU (DSA) holds for the
+  whole account. And the build of the version has to be chosen.
