@@ -101,7 +101,7 @@ Der **Betrachter** auf dem Handy (der Supporter hilft vom iPhone aus) gehört ni
   - *Was bleibt:* Die Texte des letzten Supporters bleiben stehen, bis die Person sie löscht, ein anderer Supporter zugelassen wird, sie den Server wechselt oder zwölf Stunden
     vergangen sind; höchstens 20. „Beenden“ nimmt einen Text zurück, der noch nicht hinausging. Im Log steht nie, was jemand schreibt.
   - Das Feld gibt es nur, wenn Server und Betrachter Texte kennen (`text` im `desk.hello` oder `desk.handover`), und nie für einen Betrachter ohne Konto.
-- **Die Frage ist fest:** Titel „Darf jemand Ihren Bildschirm ansehen?“, der Satz mit Name und Server-Adresse, darunter „Bedienen kann er dieses Gerät nicht“.
+- **Die Frage ist fest:** Titel „Darf jemand Ihren Bildschirm ansehen?“, der Satz mit Name und Server-Adresse, darunter „Fernsteuern ist nicht möglich“.
   **Ablehnen** ist der hervorgehobene Standard-Knopf (immer in MatDesks Lila), Zulassen steht darunter, auf dem quer gehaltenen iPhone daneben. Ein Design ergänzt nur seinen
   `questionNote` unter dem Satz und ändert nichts an der Frage.
   Passt der Text nicht auf den Bildschirm (quer, große Schrift), rollt er. Gekürzt wird er nie, und beide Knöpfe bleiben zu sehen.
