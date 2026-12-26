@@ -1010,7 +1010,10 @@ extension AppModel {
     static func demo(_ state: String) -> AppModel {
         let model = AppModel(bridge: nil, notifications: Notifications(status: { .authorized }, ask: {}, post: { _, _ in }, remove: { _ in }))
         let viewer = "Anna Berger", id = "123456789", password = "Ab3xYz"
-        let server = QuickDeskTarget(server: QuickDeskTarget.masterURL), support = URL(string: "https://hilfe.example.com")!
+        // what a server or a supporter says is in their language: the pictures of the App Store need it in both
+        let isEnglish = Bundle.main.preferredLocalizations.first == "en"
+        func said(_ german: String, _ english: String) -> String { isEnglish ? english : german }
+        let server = QuickDeskTarget(server: QuickDeskTarget.masterURL), support = URL(string: said("https://hilfe.example.com", "https://help.example.com"))!
         func host(_ phase: HostStatus.Phase, _ problem: String? = nil, viewer: String? = nil, takesText: Bool? = nil) -> HostStatus {
             HostStatus(phase: phase, problem: problem, viewer: viewer, takesText: takesText)
         }
@@ -1036,10 +1039,11 @@ extension AppModel {
             ready(QuickDeskTarget(server: support, invite: "K7Q2"), host(.online), id: id)
             model.serverName = "Musterhaus IT"
             model.brand = try? JSONDecoder().decode(DeskBrand.self, from: Data("""
-                {"designId": "demo", "version": 1, "name": "Fernhilfe Musterhaus", "organisation": "Musterhaus IT GmbH",
-                 "accent": {"light": "#0F6E84", "dark": "#F5C400"}, "welcome": "Willkommen bei der Fernhilfe von Musterhaus IT.",
-                 "note": "Sie erreichen uns montags bis freitags von 8 bis 18 Uhr.", "questionNote": "Wir rufen Sie vorher immer an.",
-                 "contact": {"phone": "+49 40 123456", "email": "hilfe@example.com", "web": "https://example.com"}}
+                {"designId": "demo", "version": 1, "name": "\(said("Fernhilfe Musterhaus", "Musterhaus Support"))", "organisation": "Musterhaus IT GmbH",
+                 "accent": {"light": "#0F6E84", "dark": "#F5C400"}, "welcome": "\(said("Willkommen bei der Fernhilfe von Musterhaus IT.", "Welcome to the support of Musterhaus IT."))",
+                 "note": "\(said("Sie erreichen uns montags bis freitags von 8 bis 18 Uhr.", "You can reach us Monday to Friday from 8 am to 6 pm."))",
+                 "questionNote": "\(said("Wir rufen Sie vorher immer an.", "We always call you first."))",
+                 "contact": {"phone": "+49 40 123456", "email": "\(said("hilfe", "help"))@example.com", "web": "https://example.com"}}
                 """.utf8))
         case "question":
             ready(server, host(.online), id: id)
@@ -1059,7 +1063,7 @@ extension AppModel {
             ready(server, nil, sharing: host(.online, viewer: viewer), id: id)
         case "text":
             ready(server, nil, sharing: host(.online, viewer: viewer, takesText: true), id: id)
-            model.texts = [text("https://hilfe.example.com/vpn"), text("Lizenzschlüssel:\nMUSTER-4711-ABCD-0815")]
+            model.texts = [text(support.absoluteString + "/vpn"), text(said("Lizenzschlüssel:\nMUSTER-4711-ABCD-0815", "Licence key:\nSAMPLE-4711-ABCD-0815"))]
         case "text-long":
             ready(server, host(.online), id: id)
             model.texts = [text((1...30).map { "\($0). Öffnen Sie die Einstellungen und tippen Sie auf „Allgemein“." }.joined(separator: "\n"))]
