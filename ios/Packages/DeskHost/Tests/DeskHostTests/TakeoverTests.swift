@@ -22,7 +22,9 @@ final class TakeoverTests: XCTestCase {
         XCTAssertEqual(seen.asked, 1, "the person was asked once")
         XCTAssertEqual(seen.app, .stopped, "the app's host stopped when the server closed its socket, and did not take the connection back")
         XCTAssertEqual(seen.sockets, 2)
-        XCTAssertLessThan(seen.grownMegabytes, 40, "the extension has 50 MB for everything")
+        // only on a real machine: in the virtual ones of GitHub the footprint of the process jumps by hundreds of MB either way (26.12.2026: -112 MB in a test without a
+        // single picture, then +261 MB here; the Mac mini says +11 MB) - every push runs on the Mac mini
+        if !isVirtualMachine { XCTAssertLessThan(seen.grownMegabytes, 40, "the extension has 50 MB for everything") }
     }
 
     // ---- the server brings a session with the connection: it goes on only when the person allowed it ----
@@ -217,6 +219,11 @@ final class TakeoverTests: XCTestCase {
         HostConfig(target: QuickDeskTarget(server: URL(string: "http://127.0.0.1:\(port)")!), deviceName: "iPhone", device: "phone", version: "0.1.0",
                    password: "Ab3xYz", pcKey: nil, registration: QuickRegistration(deskId: "123456789", attachToken: "mdq_test", expiresIfIdle: 120),
                    screen: PixelSize(width: 1320, height: 2868))
+    }
+
+    private var isVirtualMachine: Bool {
+        var present: Int32 = 0, size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.hv_vmm_present", &present, &size, nil, 0) == 0 && present == 1
     }
 
     private func footprint() -> Double {

@@ -91,7 +91,7 @@
 /* The question (fixed) */
 "%@ wants to view your screen. Tap here to answer." = "%@ möchte Ihren Bildschirm ansehen. Tippen Sie hier, um zu antworten.";
 "Allow someone to view your screen?" = "Darf jemand Ihren Bildschirm ansehen?";
-"%@ wants to view your screen – via %@. They cannot operate this device. Only allow this if you know this person and they asked you to. You can end the session at any time with “End” in the red bar." = "%1$@ möchte Ihren Bildschirm ansehen\U00A0– über %2$@. Bedienen kann er dieses Gerät nicht. Erlauben Sie das nur, wenn Sie diese Person kennen und sie Sie darum gebeten hat. Sie können die Sitzung jederzeit mit „Beenden“ in der roten Leiste beenden.";
+"%@ wants to view your screen – via %@. They cannot operate this device. Only allow this if you know this person and they asked you to. You can end the session at any time with “End” in the red bar." = "%1$@ möchte Ihren Bildschirm ansehen\U00A0– über %2$@. Fernsteuern ist nicht möglich. Erlauben Sie das nur, wenn Sie diese Person kennen und sie Sie darum gebeten hat. Sie können die Sitzung jederzeit mit „Beenden“ in der roten Leiste beenden.";
 "The server calls itself “%@”." = "Der Server nennt sich „%@“.";
 "Note from your support" = "Hinweis Ihres Supports";
 "Decline" = "Ablehnen";

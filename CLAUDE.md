@@ -85,4 +85,4 @@ bash scripts/check-release.sh QUICKDESK_                         # also on the P
 ```
 
 The tour (`UITests/`) shows made-up states (`QUICKDESK_DEMO`, `AppModel.demo`, DEBUG only): a new state of the page gets one there and a line in `ScreenshotTests.pages`.
-ReplayKit does not run in the simulator: a real session needs a device. Never two iOS runs at once on the Mac mini (one simulator for all repos).
+ReplayKit does not run in the simulator: a real session needs a device. The App Store (texts, pictures, notes for App Review): `store/`, `scripts/store-shots.sh`, docs/RELEASE.md. Never two iOS runs at once on the Mac mini (one simulator for all repos).
