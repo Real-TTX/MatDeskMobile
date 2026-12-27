@@ -155,14 +155,14 @@ final class QuickDeskTests: XCTestCase {
         return nil
     }
 
-    /// Up to iOS 18 whatever scrolled up stood sharply behind the clock and the battery. The simulator has a newer iOS, which blurs it, so the cover is asked for here.
+    /// Whatever scrolls up stood behind the clock and the battery: sharply up to iOS 18, blurred since iOS 26.
     @MainActor
     func testNothingStandsBehindTheClock() throws {
         let size = CGSize(width: 390, height: 844)
         /// How bright a black page is behind the status bar and below it, scrolled up; and how high the status bar is for it.
         func brightness(covered: Bool) throws -> (behind: CGFloat, below: CGFloat, bar: CGFloat) {
             let host = UIHostingController(rootView: ScrollView { Color.black.frame(height: 3000) }
-                .safeAreaInset(edge: .top, spacing: 0) { StatusBarCover(isNeeded: covered) })
+                .safeAreaInset(edge: .top, spacing: 0) { if covered { StatusBarCover() } })
             let window = UIWindow(frame: CGRect(origin: .zero, size: size))
             window.overrideUserInterfaceStyle = .light
             window.rootViewController = host

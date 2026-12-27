@@ -1006,11 +1006,14 @@ final class AppModel: ObservableObject {
 extension AppModel {
     /// QUICKDESK_DEMO=<state> shows it, made up: nothing connects, nothing is shared, iOS asks nothing.
     static let demoState = ProcessInfo.processInfo.environment["QUICKDESK_DEMO"]
+    /// QUICKDESK_DEMO_NAME=<name> calls the supporter and the server so, and the server of a link has a long address: where long names stand.
+    private static let demoName = ProcessInfo.processInfo.environment["QUICKDESK_DEMO_NAME"]
 
     static func demo(_ state: String) -> AppModel {
         let model = AppModel(bridge: nil, notifications: Notifications(status: { .authorized }, ask: {}, post: { _, _ in }, remove: { _ in }))
-        let viewer = "Anna Berger", id = "123456789", password = "Ab3xYz"
-        let server = QuickDeskTarget(server: QuickDeskTarget.masterURL), support = URL(string: "https://hilfe.example.com")!
+        let viewer = demoName ?? "Anna Berger", id = "123456789", password = "Ab3xYz"
+        let server = QuickDeskTarget(server: QuickDeskTarget.masterURL)
+        let support = URL(string: demoName == nil ? "https://hilfe.example.com" : "https://fernwartung.verwaltung.example.com")!
         func host(_ phase: HostStatus.Phase, _ problem: String? = nil, viewer: String? = nil, takesText: Bool? = nil) -> HostStatus {
             HostStatus(phase: phase, problem: problem, viewer: viewer, takesText: takesText)
         }
@@ -1034,7 +1037,7 @@ extension AppModel {
             model.previous = (server, password)
         case "invited":
             ready(QuickDeskTarget(server: support, invite: "K7Q2"), host(.online), id: id)
-            model.serverName = "Musterhaus IT"
+            model.serverName = demoName ?? "Musterhaus IT"
             model.brand = try? JSONDecoder().decode(DeskBrand.self, from: Data("""
                 {"designId": "demo", "version": 1, "name": "Fernhilfe Musterhaus", "organisation": "Musterhaus IT GmbH",
                  "accent": {"light": "#0F6E84", "dark": "#F5C400"}, "welcome": "Willkommen bei der Fernhilfe von Musterhaus IT.",
@@ -1043,7 +1046,8 @@ extension AppModel {
                 """.utf8))
         case "question":
             ready(server, host(.online), id: id)
-            model.question = DeskQuestion(session: "demo", viewer: viewer, server: "Musterhaus IT", address: "desk.matcloud.info", invited: false, askedAt: Date())
+            model.question = DeskQuestion(session: "demo", viewer: viewer, server: "Musterhaus IT", address: demoName == nil ? "desk.matcloud.info" : support.host,
+                                          invited: false, askedAt: Date())
         case "allowed":
             ready(server, host(.online), id: id)
             model.allowedViewer = viewer
