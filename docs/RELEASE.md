@@ -31,7 +31,7 @@ The build number is the UTC time (`20261221.930`); App Store Connect needs 5–1
 
 ## The App Store
 
-The texts, the pictures and the account for App Review stand in App Store Connect as a **draft** of version 1.0. Submitting is a step of its own, on the word of the owner.
+Version 1.0 is in the App Store since 28.12.2026. Every further version is a **draft** first; submitting is a step of its own, on the word of the owner.
 
 | | |
 |---|---|
@@ -47,4 +47,6 @@ The texts, the pictures and the account for App Review stand in App Store Connec
   `https://matthix.de/matdesk-en#iphone`.
 - Still to be answered by the owner before a submission: the age rating, App Privacy, the content rights, price and countries; the trader status of the EU (DSA) holds for the
   whole account. And the build of the version has to be chosen.
-- The version of the build (`MARKETING_VERSION`) is the one of the draft: 1.0 since 26.12.2026. Apple wants both to be the same.
+- A new version: `MARKETING_VERSION` and `common.version` in `store/texts.mjs` get the new number (Apple wants both to be the same, and takes no further build of a version that is in the
+  store), `whatsNew` says what changed. Upload the build, then `asc-draft.sh quickdesk version,texts,build` (makes the version; Apple takes over the pictures, the notes and the account of the
+  one before) and `asc-release.sh quickdesk submit`.

@@ -1,7 +1,7 @@
 // The texts of QuickDesk in the App Store, as they stand in App Store Connect (docs/RELEASE.md › The App Store). `node store/texts.mjs` checks them against Apple's
 // limits. A change is made here first. Nothing in here promises what the app does not do; the account for App Review is on the demo server only, never in here.
 export const common = {
-  bundle: 'info.schmoldt.quickdesk', copyright: '2026 Matthias Schmoldt', categories: ['UTILITIES', 'BUSINESS'], colors: ['#a855f7', '#7e22ce', '#3b0764'],
+  bundle: 'info.schmoldt.quickdesk', version: '1.0.1', copyright: '2026 Matthias Schmoldt', categories: ['UTILITIES', 'BUSINESS'], colors: ['#a855f7', '#7e22ce', '#3b0764'],
   urls: { support: 'https://matthix.de/matdesk#iphone', privacy: 'https://matthix.de/matdesk-datenschutz#iphone' },
   reviewNotes: `QuickDesk lets a person show the screen of their iPhone or iPad to the support they trust. It only lets the supporter WATCH: nobody can operate the device. The person starts the broadcast themselves (ReplayKit), is asked before every session, and sees a red bar while somebody is watching.
 
@@ -24,6 +24,8 @@ export const texts = {
   de: {
     name: 'QuickDesk',
     subtitle: 'Bildschirm für den Support',
+    whatsNew: `• Beim Scrollen steht nichts mehr hinter der Uhr
+• Im Hochformat verdeckt die Tastatur „Senden“ nicht mehr`,
     promotional: 'Etwas klappt nicht am iPhone oder iPad? Zeigen Sie es Ihrem Support, statt es zu beschreiben. Sie bestimmen, wer zusieht und wie lange.',
     keywords: 'Fernhilfe,Fernwartung,teilen,Hilfe,IT,Helpdesk,Kundendienst,Übertragung,ansehen,MatDesk,Anleitung',
     description: `Mit QuickDesk zeigen Sie Ihrem Support den Bildschirm Ihres iPhones oder iPads. Er sieht, was Sie sehen, und kann Ihnen sagen, wo es weitergeht.
@@ -68,6 +70,8 @@ Geben Sie Ihren Bildschirm nur für Menschen frei, die Sie kennen und um Hilfe g
     urls: { support: 'https://matthix.de/matdesk-en#iphone', privacy: 'https://matthix.de/matdesk-privacy#iphone' }, // (instead of the German pages above)
     name: 'QuickDesk',
     subtitle: 'Show your screen to support',
+    whatsNew: `• Nothing stands behind the clock any more when you scroll
+• In portrait, the keyboard no longer covers “Send”`,
     promotional: 'Something does not work on your iPhone or iPad? Show it to your support instead of describing it. You decide who watches and for how long.',
     keywords: 'remote,help,helpdesk,share,view,IT,broadcast,assistance,service,customer,MatDesk,guide,session',
     description: `With QuickDesk you show your support the screen of your iPhone or iPad. They see what you see and can tell you what to do next.
@@ -110,7 +114,7 @@ Only share your screen with people you know and have asked for help.`,
   },
 };
 
-const limits = { name: 30, subtitle: 30, promotional: 170, keywords: 100, description: 4000 };
+const limits = { name: 30, subtitle: 30, whatsNew: 4000, promotional: 170, keywords: 100, description: 4000 };
 
 export function check() {
   const problems = [];
