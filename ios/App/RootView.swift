@@ -52,7 +52,8 @@ struct RootView: View {
 
     var body: some View {
         ScrollViewReader { reader in
-            page.onChange(of: model.problem) {
+            // as far as it takes: the field stays where it is, if it can
+            page { withAnimation { reader.scrollTo(SendTextForm.buttonRow) } }.onChange(of: model.problem) {
                 guard let problem = model.problem else { return }
                 announce(problem, important: true)
                 withAnimation { reader.scrollTo(RootView.top, anchor: .top) }
@@ -76,7 +77,7 @@ struct RootView: View {
 
     private static let top = "top"
 
-    private var page: some View {
+    private func page(showSend: @escaping () -> Void) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 BrandHead(brand: model.brand, logo: model.logo).id(RootView.top)
@@ -92,7 +93,7 @@ struct RootView: View {
                     ProgressView("Connecting to the server …").frame(maxWidth: .infinity)
                 case .ready, .sharing:
                     ShareCard()
-                    if model.takesText, let viewer = model.viewer { SendTextForm(viewer: viewer) }
+                    if model.takesText, let viewer = model.viewer { SendTextForm(viewer: viewer, showButtons: showSend) }
                 case .failed:
                     if let refusal = model.refusal { Label(refusal, systemImage: "exclamationmark.triangle.fill").foregroundStyle(MatTheme.errorText) }
                     switch model.failedStep {
@@ -120,15 +121,11 @@ struct RootView: View {
 }
 
 /// What scrolls goes behind the status bar, and QuickDesk has no navigation bar to hide it there: up to iOS 18 the text stood sharply behind the clock and the battery.
-/// Since iOS 26 the system blurs it.
+/// Since iOS 26 the system blurs it, which is not enough for a button: "Bildschirm freigeben" stood in the clock.
 struct StatusBarCover: View {
-    var isNeeded = StatusBarCover.isNeeded
-
-    static var isNeeded: Bool { if #available(iOS 26, *) { false } else { true } }
-
     var body: some View {
         // in the colour of the page: while nothing scrolls there is nothing to see of it
-        if isNeeded { Color.clear.frame(height: 0).background(Color(.systemBackground), ignoresSafeAreaEdges: [.top, .horizontal]) }
+        Color.clear.frame(height: 0).background(Color(.systemBackground), ignoresSafeAreaEdges: [.top, .horizontal])
     }
 }
 
@@ -451,8 +448,13 @@ struct ReceivedText: View {
 /// A text to the supporter: typed, or pasted with the system's own button - QuickDesk reads the clipboard in no other way.
 struct SendTextForm: View {
     let viewer: String
+    /// Scrolls the page to `buttonRow`.
+    let showButtons: () -> Void
     @EnvironmentObject private var model: AppModel
+    @Environment(\.verticalSizeClass) private var height
     @FocusState private var isTyping: Bool
+
+    static let buttonRow = "sendButtons"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -480,8 +482,11 @@ struct SendTextForm: View {
                 HStack(spacing: 10) { buttons }
                 VStack(alignment: .leading, spacing: 10) { buttons }
             }
+            .id(SendTextForm.buttonRow)
         }
         .onChange(of: model.sendLine?.text) { if let line = model.sendLine { announce(line.text) } }
+        // iOS only keeps the line one types in above the keyboard, and Return is a new line there: "Send" lay behind the keyboard. A phone on its side has no room for both.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in if isTyping, height != .compact { showButtons() } }
     }
 
     @ViewBuilder private var buttons: some View {

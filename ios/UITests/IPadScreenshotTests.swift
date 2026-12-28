@@ -5,6 +5,12 @@ import XCTest
 final class IPadScreenshotTests: IPadScreenshotCase {
     override var prefix: String { "QUICKDESK_" }
 
+    // MatTestSupport starts the app
+    override class func setUp() {
+        super.setUp()
+        _ = XCUIApplication.noWaitForCrashReports
+    }
+
     private func text(_ app: XCUIApplication, _ part: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
     }

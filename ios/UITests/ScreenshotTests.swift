@@ -54,7 +54,7 @@ final class ScreenshotTests: XCTestCase {
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launchEnvironment["QUICKDESK_DEMO"] = state
         app.launchEnvironment["QUICKDESK_APPEARANCE"] = look
-        app.launch()
+        app.launch(for: self)
         return app
     }
 
